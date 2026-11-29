@@ -18,7 +18,7 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await page.getByLabel("Identifiant").fill("audit-admin");
   await page.getByLabel("Mot de passe", { exact: true }).fill("Isolated-test-password-2026");
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/desktop-ready$/);
   for (const path of ["/devis", "/chantiers", "/heures", "/facturation"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
