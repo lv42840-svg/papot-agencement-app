@@ -494,13 +494,17 @@ export function buildQuoteWordV2ScalarData(document: QuoteDocumentData): QuoteWo
     travaux_fin_limite: formatDateFr(document.quote.workEndDate),
     client_raison_sociale: document.client.displayName,
     client_contact_nom: document.client.contactName,
-    client_adresse_ligne1: document.client.addressLine1,
+    client_adresse_ligne1: [document.client.addressLine1, document.client.addressLine2]
+      .filter(Boolean)
+      .join(", "),
     client_cp: document.client.postalCode,
     client_ville: document.client.city,
     client_pays: document.client.country,
     client_identifiant_label: document.client.identifierLabel ?? "",
     client_identifiant: document.client.identifier ?? "",
-    affaire_nom: document.affair.name,
+    affaire_nom: [...new Set([document.affair.name, document.quote.subject].filter(Boolean))].join(
+      " · ",
+    ),
     chantier_ville: document.affair.siteCity,
     conditions_paiement: document.quote.paymentTerms,
     methodes_paiement: document.company.paymentMethods,

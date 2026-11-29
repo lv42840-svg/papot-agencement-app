@@ -362,7 +362,7 @@ describe("quote document data", () => {
       travaux_fin_limite: "20/11/2026",
       client_raison_sociale: "CLIENT TEST",
       client_contact_nom: "Alice Martin",
-      affaire_nom: "Accueil siège social",
+      affaire_nom: "Accueil siège social · Agencement accueil",
       chantier_ville: "Lyon",
       conditions_paiement: "45 jours fin de mois",
     });

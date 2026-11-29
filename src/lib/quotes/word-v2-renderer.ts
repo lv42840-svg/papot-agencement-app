@@ -307,7 +307,6 @@ function findOpeningTagStart(xml: string, tagName: string, beforeIndex: number):
 const QUOTE_TABLE_WIDTHS = [850, 4933, 1134, 1417, 1077, 1587] as const;
 const QUOTE_TABLE_TOTAL_WIDTH = QUOTE_TABLE_WIDTHS.reduce((sum, width) => sum + width, 0);
 const FINANCIAL_TABLE_WIDTHS = [6314, 4572] as const;
-const FINANCIAL_TABLE_TOTAL_WIDTH = FINANCIAL_TABLE_WIDTHS.reduce((sum, width) => sum + width, 0);
 const FINANCIAL_TOTALS_WIDTHS = [2900, 1672] as const;
 
 function paragraphVisibleText(paragraph: string): string {
@@ -542,7 +541,12 @@ function splitFinancialSignature(table: string): string {
   const beforeSignature = normalizeFinancialTotalsContent(
     right.slice(contentStart, signatureStart),
   );
-  const signatureContent = right.slice(signatureStart, contentEnd);
+  const signatureWidth = FINANCIAL_TABLE_WIDTHS[1];
+  const signatureContent = right
+    .slice(signatureStart, contentEnd)
+    .replace(/<w:tblW\b[^>]*\/>/, `<w:tblW w:type="dxa" w:w="${signatureWidth}"/>`)
+    .replace(/<w:gridCol\b[^>]*\/>/, `<w:gridCol w:w="${signatureWidth}"/>`)
+    .replace(/<w:tcW\b[^>]*\/>/, `<w:tcW w:type="dxa" w:w="${signatureWidth}"/>`);
 
   const leftCell = setCellWidth(cells[0]!, FINANCIAL_TABLE_WIDTHS[0]);
   const rightCell = setCellWidth(
@@ -552,9 +556,8 @@ function splitFinancialSignature(table: string): string {
   const rowProperties = row.match(/<w:trPr>[\s\S]*?<\/w:trPr>/)?.[0] ?? "";
   const financialRow = `<w:tr>${rowProperties}${leftCell}${rightCell}</w:tr>`;
   const signatureRow =
-    `<w:tr><w:tc><w:tcPr><w:tcW w:w="${FINANCIAL_TABLE_TOTAL_WIDTH}" w:type="dxa"/>` +
-    '<w:gridSpan w:val="2"/></w:tcPr>' +
-    `${signatureContent}</w:tc></w:tr>`;
+    `<w:tr><w:tc><w:tcPr><w:tcW w:w="${FINANCIAL_TABLE_WIDTHS[0]}" w:type="dxa"/></w:tcPr><w:p/></w:tc>` +
+    `<w:tc><w:tcPr><w:tcW w:w="${signatureWidth}" w:type="dxa"/></w:tcPr>${signatureContent}</w:tc></w:tr>`;
 
   let next = `${table.slice(0, rowRange.start)}${financialRow}${signatureRow}${table.slice(rowRange.end)}`;
   next = normalizeTableProperties(next, FINANCIAL_TABLE_WIDTHS);
@@ -575,7 +578,9 @@ export function replaceQuoteWordV2Layout(documentXml: string): string {
     normalizeTableProperties(table, QUOTE_TABLE_WIDTHS, { removeRepeatingHeader: true }),
   );
   next = replaceFinancialTable(next);
-  return next;
+  return next
+    .replaceAll('w:fill="5F88BF"', 'w:fill="5274A9"')
+    .replaceAll('w:val="1937B4"', 'w:val="3765B2"');
 }
 
 export function renderQuoteWordV2Layout(template: Uint8Array): Uint8Array {

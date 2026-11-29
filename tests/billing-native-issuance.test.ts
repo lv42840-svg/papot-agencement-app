@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   approveBillingDraft,
@@ -40,6 +42,10 @@ const company = {
   capital: "10 000 EUR",
   iban: "FR7612345678901234567890123",
   bic: "ABCDEFGH",
+  phone: "04 00 00 00 00",
+  email: "papot@example.test",
+  bankName: "Banque de test",
+  paymentMethods: "Virement bancaire",
 };
 const client = {
   id: source.clientId,
@@ -123,6 +129,50 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     expect(pdf).toContain("Client test SAS");
     expect(pdf).toContain("1200,00 EUR");
     expect(pdf).not.toContain("PROVISOIRE - NON FACTURE");
+    expect(pdf).toContain("/Logo Do");
+    expect(pdf).toContain("NET À PAYER");
+    expect(pdf).toContain(record.seller.iban);
+    expect(pdf).toContain("Virement bancaire");
+    expect(pdf).toContain("Échéance au : 20/12/2026");
+    expect(pdf).not.toContain("Télécharger");
+    expect(pdf).not.toContain("Partager");
+
+    const rowCount = 85;
+    const many = {
+      ...record,
+      amountHtCents: record.amountHtCents * rowCount,
+      vatCents: record.vatCents * rowCount,
+      totalTtcCents: record.totalTtcCents * rowCount,
+      taxGroups: record.taxGroups.map((entry) => ({
+        ...entry,
+        baseHtCents: entry.baseHtCents * rowCount,
+        vatCents: entry.vatCents * rowCount,
+      })),
+      documentLines: Array.from({ length: rowCount }, (_, index) => ({
+        ...record.documentLines[0],
+        id: crypto.randomUUID(),
+        description: "Ouvrage de test " + (index + 1) + "\nDésignation multiligne.",
+      })),
+    };
+    const longPdf = generateNativeInvoicePdf(many, { testOnly: true });
+    const longText = Buffer.from(longPdf).toString("latin1");
+    expect(longText).toContain("Ouvrage de test 85");
+    expect(longText.match(/DÉSIGNATION/g)!.length).toBeGreaterThan(1);
+    expect(longText.match(/SPECIMEN - TEST - NON VALABLE/g)!.length).toBeGreaterThan(1);
+    const retained = Buffer.from(
+      generateNativeInvoicePdf({ ...record, retentionTtcCents: 6_000 }),
+    ).toString("latin1");
+    expect(retained).toContain("Retenue de garantie TTC");
+    expect(retained).toContain("1140,00 EUR");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "facture-papot-apercu.pdf"),
+        generateNativeInvoicePdf(record, { testOnly: true }),
+      );
+      writeFileSync(join(dir, "facture-papot-multipage.pdf"), longPdf);
+    }
   });
 
   it("n’expose les éléments internes ni dans le registre officiel ni dans le PDF", () => {

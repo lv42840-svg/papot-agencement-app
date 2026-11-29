@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { lineHtCents } from "./document-lines";
 import type { NativeIssuedInvoice } from "./native-issuance";
 
@@ -54,123 +56,261 @@ export function generateNativeInvoicePdf(
   const pages: string[][] = [];
   let current: string[] = [];
   let y = 0;
+  let index = 0;
+  const left = 20;
+  const right = 575;
+  const middle = 298;
+  const ink = "0.13 0.16 0.20";
+  const blue = "0.22 0.40 0.70";
+  const tableBlue = "0.32 0.45 0.66";
+  const gray = "0.937 0.937 0.937";
+  const white = "1 1 1";
+  const logo = readFileSync(join(process.cwd(), "public", "logo papot.jpg"));
   const add = (value: string) => current.push(value);
-  const text = (value: string, x: number, top: number, size = 9, bold = false) =>
+  const width = (value: string, size: number) =>
+    [...value].reduce(
+      (sum, char) =>
+        sum +
+        (/[ilI .,:;!'|]/.test(char)
+          ? 0.27
+          : /[mwMW@%]/.test(char)
+            ? 0.86
+            : /[A-Z]/.test(char)
+              ? 0.64
+              : /[0-9]/.test(char)
+                ? 0.556
+                : 0.52),
+      0,
+    ) * size;
+  const wrapTo = (value: string, max: number, size: number) =>
+    value.split(/\r?\n/).flatMap((paragraph) => {
+      const lines: string[] = [];
+      let line = "";
+      for (const word of paragraph.trim().split(/\s+/)) {
+        const joined = line ? line + " " + word : word;
+        if (width(joined, size) <= max) {
+          line = joined;
+          continue;
+        }
+        if (line) lines.push(line);
+        line = "";
+        for (const char of word) {
+          if (width(line + char, size) > max) {
+            lines.push(line);
+            line = "";
+          }
+          line += char;
+        }
+      }
+      lines.push(line);
+      return lines;
+    });
+  const text = (
+    value: string,
+    x: number,
+    top: number,
+    size = 9,
+    bold = false,
+    color = ink,
+    alignRight = false,
+  ) =>
     add(
-      "BT /" +
-        (bold ? "F2" : "F1") +
-        " " +
-        size +
-        " Tf " +
-        x +
-        " " +
-        (PAGE_HEIGHT - top) +
-        " Td (" +
-        escaped(value) +
-        ") Tj ET",
+      `${color} rg BT /${bold ? "F2" : "F1"} ${size} Tf ${(alignRight ? x - width(value, size) : x).toFixed(2)} ${PAGE_HEIGHT - top} Td (${escaped(value)}) Tj ET`,
     );
+  const numeric = (value: string, x: number, top: number, max: number) =>
+    text(value, x, top, Math.min(8, (max * 8) / Math.max(1, width(value, 8))), false, ink, true);
+  const box = (x: number, top: number, w: number, h: number, color: string) =>
+    add(`${color} rg ${x} ${PAGE_HEIGHT - top - h} ${w} ${h} re f`);
   const rule = (top: number) =>
-    add("0.75 G 0.5 w 40 " + (PAGE_HEIGHT - top) + " m 555 " + (PAGE_HEIGHT - top) + " l S 0 G");
+    add(`0.83 G 0.5 w ${left} ${PAGE_HEIGHT - top} m ${right} ${PAGE_HEIGHT - top} l S`);
+  const subdivide = (value: string, limit: number) =>
+    value.split(/\r?\n/).flatMap((paragraph) => wrap(paragraph, limit));
+  const typeLabel = {
+    STANDARD: "Facture classique",
+    DEPOSIT: "Facture d'acompte",
+    PROGRESS: "Situation de travaux",
+    FINAL: "Facture de solde",
+  }[invoice.type];
 
   function nextPage() {
     if (pages.length >= 200) throw new Error("BILLING_NATIVE_PDF_PAGE_LIMIT");
     current = [];
     pages.push(current);
-    if (options.testOnly) text("DOCUMENT TEST / SANS VALEUR FISCALE", 40, 19, 11, true);
-    text(invoice.seller.name, 40, 43, 13, true);
-    text(
-      (options.testOnly ? "TEST - FACTURE SIMULEE " : "FACTURE N° ") + invoice.number,
-      40,
-      78,
-      16,
-      true,
-    );
-    text("Émise le " + dateFR(invoice.issuedOn), 400, 78, 9);
-    rule(91);
+    if (options.testOnly) text("DOCUMENT TEST / SANS VALEUR FISCALE", left, 15, 9, true, blue);
     if (pages.length === 1) {
-      text(invoice.seller.legalForm + " · SIRET " + invoice.seller.siret, 40, 111, 8);
-      text(
-        invoice.seller.address + ", " + invoice.seller.postalCode + " " + invoice.seller.city,
-        40,
-        128,
-        8,
-      );
-      text("RCS : " + invoice.seller.rcs + " · TVA : " + invoice.seller.vatNumber, 40, 145, 8);
-      if (invoice.seller.capital) text("Capital social : " + invoice.seller.capital, 40, 161, 8);
-      text("Client : " + invoice.buyer.name, 40, 188, 10, true);
-      text(
-        invoice.buyer.address + ", " + invoice.buyer.postalCode + " " + invoice.buyer.city,
-        40,
-        204,
-        8,
-      );
-      if (invoice.buyer.addressLine2) text(invoice.buyer.addressLine2, 40, 219, 8);
-      if (invoice.buyer.siret) text("SIRET client : " + invoice.buyer.siret, 40, 236, 8);
-      if (invoice.buyer.vatNumber) text("TVA client : " + invoice.buyer.vatNumber, 310, 236, 8);
-      y = 263;
+      add(`q 80 0 0 80 ${left} ${PAGE_HEIGHT - 102} cm /Logo Do Q`);
+      text("Facture", right, 40, 24, false, blue, true);
+      text("N° " + invoice.number, right, 56, 9, false, ink, true);
+      text("En date du : " + dateFR(invoice.issuedOn), right, 70, 9, false, ink, true);
+      text("Échéance au : " + dateFR(invoice.dueOn), right, 84, 9, false, ink, true);
+      let sellerTop = 113;
+      for (const [i, line] of [
+        invoice.seller.name,
+        invoice.seller.address,
+        invoice.seller.postalCode + " " + invoice.seller.city,
+        "TVA N° " + invoice.seller.vatNumber,
+        invoice.seller.phone ? "Tél : " + invoice.seller.phone : "",
+        invoice.seller.email ? "Email : " + invoice.seller.email : "",
+      ]
+        .filter(Boolean)
+        .entries()) {
+        for (const part of wrapTo(line, middle - left - 15, 9)) {
+          text(part, left, sellerTop, 9, i === 0);
+          sellerTop += 13;
+        }
+      }
+      const buyer = [
+        ...wrapTo(invoice.buyer.name, right - middle - 28, 9.5).map((line) => ({
+          line,
+          bold: true,
+        })),
+        ...[
+          invoice.buyer.address,
+          invoice.buyer.addressLine2,
+          invoice.buyer.postalCode + " " + invoice.buyer.city,
+          invoice.buyer.siret ? "SIRET : " + invoice.buyer.siret : "",
+          invoice.buyer.vatNumber ? "TVA : " + invoice.buyer.vatNumber : "",
+        ]
+          .filter(Boolean)
+          .flatMap((line) =>
+            wrapTo(line, right - middle - 28, 9.5).map((part) => ({ line: part, bold: false })),
+          ),
+      ];
+      box(middle, 147, right - middle, Math.max(82, buyer.length * 13 + 19), gray);
+      buyer.forEach(({ line, bold }, i) => text(line, middle + 11, 165 + i * 13, 9.5, bold));
+      y = Math.max(sellerTop + 20, 147 + Math.max(82, buyer.length * 13 + 19) + 29);
+      for (const part of subdivide(invoice.affairName + " · " + invoice.label, 90)) {
+        if (y > CONTENT_BOTTOM - 38) nextPage();
+        text(part, left, y, 9.5);
+        y += 13;
+      }
+      y += 5;
     } else {
-      text("Client : " + invoice.buyer.name + " · " + invoice.affairName, 40, 109, 8);
-      y = 137;
+      text("Facture n° " + invoice.number, left, 40, 13, true, blue);
+      y = 56;
     }
-    rule(y);
-    text("Désignation", 40, y + 14, 9, true);
-    text("Qté", 331, y + 14, 8, true);
-    text("P.U. HT", 378, y + 14, 8, true);
-    text("TVA", 463, y + 14, 8, true);
-    text("Total HT", 510, y + 14, 8, true);
-    y += 25;
-    rule(y);
-    y += 10;
   }
 
+  function header() {
+    box(left, y, right - left, 22, tableBlue);
+    text("N°", left + 4, y + 14, 8, true, white);
+    text("DÉSIGNATION", 57, y + 14, 9, true, white);
+    for (const [label, x] of [
+      ["QTÉ", 388],
+      ["PRIX U. HT", 454],
+      ["TVA", 502],
+      ["TOTAL HT", 570],
+    ] as const)
+      text(label, x, y + 14, 8.2, true, white, true);
+    y += 22;
+  }
   function write(values: string[], bold = false) {
-    for (const value of values) {
-      for (const part of wrap(value, 90)) {
-        if (y > CONTENT_BOTTOM - 17) nextPage();
-        text(part, 43, y + 10, 8.5, bold);
-        y += 14;
+    for (const line of values)
+      for (const part of subdivide(line, 92)) {
+        if (y > CONTENT_BOTTOM - 13) nextPage();
+        text(part, left, y + 10, 8.5, bold);
+        y += 13;
       }
-    }
   }
 
   nextPage();
-
+  header();
   for (const line of invoice.documentLines) {
     const isHeading = line.origin === "TITLE";
-    const pieces = wrap(line.description, isHeading ? 85 : 49);
+    const pieces = wrapTo(line.description, isHeading ? 498 : 249, 8.8);
     let first = true;
+    if (!isHeading) index += 1;
     for (const description of pieces) {
-      if (y > CONTENT_BOTTOM - 26) nextPage();
-      text(description, isHeading ? 43 : 43, y + 10, isHeading ? 9 : 8, isHeading);
-      if (!isHeading && first) {
-        text(
-          String(line.quantity).replace(".", ",") + " " + line.unit.slice(0, 5),
-          330,
-          y + 10,
-          7.5,
-        );
-        text(money(line.unitPriceCents), 376, y + 10, 7.3);
-        text(String(line.vatRatePercent) + " %", 463, y + 10, 7.5);
-        text(money(lineHtCents(line)), 495, y + 10, 7.3);
+      if (y > CONTENT_BOTTOM - 25) {
+        nextPage();
+        header();
       }
-      y += 14;
+      text(description, 57, y + 12, 8.8, isHeading);
+      if (!isHeading && first) {
+        text(String(index), left + 4, y + 12, 8);
+        const quantity = String(line.quantity).replace(".", ",");
+        numeric(quantity + (line.unit ? " " + line.unit : ""), 388, y + 12, 75);
+        numeric(money(line.unitPriceCents), 454, y + 12, 62);
+        numeric(String(line.vatRatePercent).replace(".", ",") + " %", 502, y + 12, 44);
+        numeric(money(lineHtCents(line)), 570, y + 12, 64);
+      }
+      y += 13;
       first = false;
     }
-    y += 6;
-    rule(y);
     y += 5;
+    rule(y);
   }
-
+  y += 20;
+  const taxRows = invoice.taxGroups.map((g) => ({
+    label: "TVA " + g.ratePercent + " % sur " + money(g.baseHtCents),
+    amount: g.vatCents,
+    bold: false,
+  }));
+  if (taxRows.length > 12) {
+    write(["Détail par taux de TVA"], true);
+    write(taxRows.map((row) => row.label + " : " + money(row.amount)));
+    y += 18;
+  }
+  const totalRows = [
+    { label: "Total net HT", amount: invoice.amountHtCents, bold: true },
+    ...(taxRows.length <= 12 ? taxRows : []),
+    { label: "TOTAL TTC", amount: invoice.totalTtcCents, bold: true },
+    ...(invoice.retentionTtcCents > 0
+      ? [{ label: "Retenue de garantie TTC", amount: invoice.retentionTtcCents, bold: false }]
+      : []),
+  ];
+  const terms = [
+    invoice.paymentTerms,
+    ...(invoice.seller.paymentMethods
+      ? ["Modes de paiement : " + invoice.seller.paymentMethods]
+      : []),
+    "Pénalités de retard : taux annuel " + invoice.latePenaltyRatePercent + " %.",
+    ...(invoice.collectionFeeCents > 0
+      ? ["Indemnité forfaitaire de recouvrement : " + money(invoice.collectionFeeCents)]
+      : []),
+    ...(invoice.seller.chequePayee ? ["Libellé des chèques : " + invoice.seller.chequePayee] : []),
+    ...[
+      invoice.seller.bankName,
+      invoice.seller.bankAccountHolder
+        ? "Titulaire du compte : " + invoice.seller.bankAccountHolder
+        : "",
+      invoice.seller.iban ? "IBAN : " + invoice.seller.iban : "",
+      invoice.seller.bic ? "BIC : " + invoice.seller.bic : "",
+    ].filter((value): value is string => Boolean(value)),
+    ...(invoice.vatOnDebits ? ["TVA acquittée sur les débits."] : []),
+  ].flatMap((line) => wrapTo(line, middle - left - 14, 8.4));
+  const panelHeight = totalRows.length * 14 + 7;
+  if (y + Math.max(panelHeight + 26, 18 + Math.min(terms.length, 12) * 12) > CONTENT_BOTTOM)
+    nextPage();
+  const panelTop = y;
+  const totalPage = current;
+  box(middle, y, right - middle, panelHeight, gray);
+  totalRows.forEach(({ label, amount, bold }, i) => {
+    text(label, middle + 9, y + 14 + i * 14, 8.5, bold);
+    text(money(amount), right - 9, y + 14 + i * 14, 9, bold, ink, true);
+  });
+  box(middle, y + panelHeight, right - middle, 25, tableBlue);
+  text("NET À PAYER", middle + 9, y + panelHeight + 16, 10, true, white);
+  text(
+    money(invoice.totalTtcCents - invoice.retentionTtcCents),
+    right - 9,
+    y + panelHeight + 16,
+    10,
+    true,
+    white,
+    true,
+  );
+  text("Conditions de paiement", left, y + 11, 9, true);
+  y += 24;
+  for (const part of terms) {
+    if (y > CONTENT_BOTTOM - 12) nextPage();
+    text(part, left, y, 8.4);
+    y += 12;
+  }
+  if (current === totalPage) y = Math.max(y, panelTop + panelHeight + 28);
+  y += 9;
   write([
-    "Document : " +
-      {
-        STANDARD: "Facture classique",
-        DEPOSIT: "Facture d'acompte",
-        PROGRESS: "Situation de travaux",
-        FINAL: "Facture de solde",
-      }[invoice.type],
-    "Intitulé : " + invoice.label,
-    "Chantier : " + invoice.affairName,
+    "Document : " + typeLabel,
     "Référence devis : " + invoice.quoteLabel,
     "Date de prestation : " + dateFR(invoice.serviceOn),
     "Nature : " +
@@ -185,62 +325,32 @@ export function generateNativeInvoicePdf(
     ...(invoice.priorDepositNumbers.length
       ? ["Acomptes précédents : " + invoice.priorDepositNumbers.join(", ")]
       : []),
-  ]);
-  if (invoice.notes.trim()) write(["Observations :", ...wrap(invoice.notes, 90)]);
-  if (invoice.seller.insurerName) {
-    write([
-      "Assurance professionnelle : " + invoice.seller.insurerName,
-      ...(invoice.seller.insurerAddress ? ["Assureur : " + invoice.seller.insurerAddress] : []),
-      ...(invoice.seller.insuranceCoverage
-        ? wrap("Couverture : " + invoice.seller.insuranceCoverage, 90)
-        : []),
-    ]);
-  }
-  if (y > CONTENT_BOTTOM - 185) nextPage();
-  write(["Total HT : " + money(invoice.amountHtCents)], true);
-  for (const group of invoice.taxGroups) {
-    write([
-      "TVA " +
-        group.ratePercent +
-        " % sur " +
-        money(group.baseHtCents) +
-        " : " +
-        money(group.vatCents),
-    ]);
-  }
-  write(["TOTAL TTC : " + money(invoice.totalTtcCents)], true);
-  if (invoice.retentionTtcCents > 0) {
-    write([
-      "Retenue de garantie TTC : " + money(invoice.retentionTtcCents),
-      "Hors retenue à encaisser : " + money(invoice.totalTtcCents - invoice.retentionTtcCents),
-    ]);
-  }
-  write([
-    "Échéance : " + dateFR(invoice.dueOn),
-    "Conditions de paiement : " + invoice.paymentTerms,
-    "Pénalités de retard : taux annuel " + String(invoice.latePenaltyRatePercent) + " %.",
-    ...(invoice.collectionFeeCents > 0
-      ? ["Indemnité forfaitaire de recouvrement : " + money(invoice.collectionFeeCents)]
+    ...(invoice.notes.trim() ? ["Observations : " + invoice.notes] : []),
+    ...(invoice.seller.insurerName
+      ? [
+          "Assurance professionnelle : " + invoice.seller.insurerName,
+          ...(invoice.seller.insurerAddress ? ["Assureur : " + invoice.seller.insurerAddress] : []),
+          ...(invoice.seller.insuranceCoverage
+            ? ["Couverture : " + invoice.seller.insuranceCoverage]
+            : []),
+        ]
       : []),
-    ...(invoice.vatOnDebits ? ["TVA acquittée sur les débits."] : []),
-    ...(invoice.seller.iban ? ["IBAN : " + invoice.seller.iban] : []),
-    ...(invoice.seller.bic ? ["BIC : " + invoice.seller.bic] : []),
+    ...(invoice.seller.capital ? ["Capital social : " + invoice.seller.capital] : []),
+    invoice.seller.legalForm +
+      " · SIRET " +
+      invoice.seller.siret +
+      " · RCS : " +
+      invoice.seller.rcs +
+      (invoice.seller.ape ? " · APE : " + invoice.seller.ape : ""),
   ]);
 
-  for (const [index, page] of pages.entries()) {
-    if (options.testOnly) {
-      page.push("BT /F2 13 Tf 90 380 Td (SPECIMEN - TEST - NON VALABLE) Tj ET");
-      page.push("BT /F2 8 Tf 45 100 Td (TEST - NE PAS ENVOYER AU CLIENT) Tj ET");
-    }
-    page.push("0.75 G 0.5 w 40 65 m 555 65 l S 0 G");
-    page.push(
-      "BT /F1 8 Tf 40 48 Td (" +
-        escaped("Facture " + invoice.number + " · PAPOT · copie d'une émission enregistrée") +
-        ") Tj ET",
-    );
-    page.push(
-      "BT /F1 8 Tf 505 48 Td (" + escaped("Page " + (index + 1) + "/" + pages.length) + ") Tj ET",
-    );
+  const total = pages.length;
+  for (const [i, page] of pages.entries()) {
+    current = page;
+    if (options.testOnly) text("SPECIMEN - TEST - NON VALABLE", left, 773, 9, true, blue);
+    rule(781);
+    text(invoice.number, left, 799, 8);
+    text(`Page ${i + 1}/${total}`, right, 799, 8, false, ink, true);
   }
 
   const objects: Buffer[] = [];
@@ -252,6 +362,16 @@ export function generateNativeInvoicePdf(
   append("");
   append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const logoId = append(
+    Buffer.concat([
+      Buffer.from(
+        `<< /Type /XObject /Subtype /Image /Width 1563 /Height 1563 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n`,
+        "ascii",
+      ),
+      logo,
+      Buffer.from("\nendstream", "ascii"),
+    ]),
+  );
   const pageIds: number[] = [];
   for (const page of pages) {
     const bytes = Buffer.from(page.join("\n") + "\n", "latin1");
@@ -265,7 +385,7 @@ export function generateNativeInvoicePdf(
     pageIds.push(
       append(
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources " +
-          "<< /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " +
+          `<< /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Logo ${logoId} 0 R >> >> /Contents ` +
           streamId +
           " 0 R >>",
       ),
