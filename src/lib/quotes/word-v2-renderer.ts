@@ -1,6 +1,10 @@
 import { cloneZipEntryWithData, readZipArchive, writeZipArchive } from "../documents/zip-archive";
 import type { QuoteDocumentData, QuoteDocumentItem, QuoteWordV2ScalarData } from "./document-data";
 import type { QuoteRichTextRunStyle } from "./model";
+import {
+  privateB2BCollectionFeeCents,
+  privateB2BLatePenaltyFormula,
+} from "../billing/private-b2b-payment";
 
 const WORD_PARAGRAPH_PATTERN = /<w:p\b[\s\S]*?<\/w:p>/g;
 const WORD_TEXT_PATTERN = /<w:t\b[^>]*>[\s\S]*?<\/w:t>/g;
@@ -884,6 +888,52 @@ function renderDocumentXml(
 
   if (!documentXmlFound) throw new Error(missingDocumentError);
   return writeZipArchive(renderedEntries);
+}
+
+export function renderQuoteWordV2PaymentTerms(
+  template: Uint8Array,
+  document: QuoteDocumentData,
+): Uint8Array {
+  if (
+    document.client.type !== "ENTREPRISE" ||
+    (document.client.country && document.client.country.toLowerCase() !== "france")
+  ) {
+    return template;
+  }
+  const clauses = [
+    [
+      "« En cas de retard de paiement une indemnité forfaitaire de 40 pour frais de recouvrement est due. Mention obligatoire selon article L441 du Code de Commerce »",
+      `En cas de retard, une indemnité forfaitaire de ${privateB2BCollectionFeeCents / 100} € pour frais de recouvrement est due (art. D. 441-5 du Code de commerce).`,
+    ],
+    [
+      "Les demandes de paiement et factures seront réglées à l’entreprise par virement sous 30 jours après leur réception. Aucun escompte pour règlement anticipé et pénalités de retard de 1,5 fois le taux de l’intérêt légal, en cas de dépassement du délai de paiement",
+      "Les demandes de paiement et factures suivent les conditions de règlement convenues au devis. Aucun escompte pour règlement anticipé. Toute somme non réglée à l’échéance donne lieu, dès le lendemain et sans rappel, à des pénalités au " +
+        privateB2BLatePenaltyFormula +
+        ", sauf taux différent valablement convenu.",
+    ],
+  ] as const;
+
+  return renderDocumentXml(
+    template,
+    (xml) => {
+      const counts = clauses.map(() => 0);
+      const rendered = xml.replace(WORD_PARAGRAPH_PATTERN, (paragraph) => {
+        for (const [index, [legacy, revised]] of clauses.entries()) {
+          const result = replaceFirstTokenInParagraph(paragraph, legacy, revised);
+          if (result.replaced) {
+            counts[index]++;
+            return result.paragraph;
+          }
+        }
+        return paragraph;
+      });
+      if (counts.some((count) => count !== 1)) {
+        throw new Error("QUOTE_WORD_V2_PAYMENT_TERMS_TEMPLATE_MISMATCH");
+      }
+      return rendered;
+    },
+    "QUOTE_WORD_V2_DOCUMENT_XML_MISSING",
+  );
 }
 
 export function renderQuoteWordV2Body(

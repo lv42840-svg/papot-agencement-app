@@ -153,6 +153,10 @@ const serverErrors: Record<string, string> = {
     "Les totaux ne correspondent pas. Corrige puis enregistre avant validation.",
   BILLING_PROGRESS_DOCUMENT_MISMATCH:
     "Le montant de la facture ne correspond pas aux avancements par ligne.",
+  BILLING_NATIVE_BCE_RATE_REQUIRES_PRIVATE_B2B:
+    "La règle BCE + 10 points est réservée aux marchés entre entreprises privées.",
+  BILLING_NATIVE_BCE_RATE_NOT_AVAILABLE:
+    "Le taux BCE de ce semestre n’est pas renseigné. Saisis le taux applicable vérifié.",
   BILLING_VERSION_CONFLICT:
     "Cette facture a été modifiée depuis l'ouverture. Recharge la page avant de poursuivre.",
   BILLING_DRAFT_HAS_DEPENDENTS:
@@ -217,6 +221,7 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
   const [vatOnDebits, setVatOnDebits] = useState(false);
   const [buyerPurchaseOrderNumber, setBuyerPurchaseOrderNumber] = useState("");
   const [latePenaltyRate, setLatePenaltyRate] = useState("");
+  const [usePrivateB2BRate, setUsePrivateB2BRate] = useState(false);
   const [rows, setRows] = useState<EditableRow[]>([]);
   const [initialRows, setInitialRows] = useState<EditableRow[]>([]);
   const [payload, setPayload] = useState<BillingPayload | null>(null);
@@ -644,11 +649,11 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
       busy ||
       !serviceOn ||
       !dueOn ||
-      !latePenaltyRate
+      (!usePrivateB2BRate && !latePenaltyRate)
     )
       return;
     const rate = Number(latePenaltyRate.replace(",", "."));
-    if (!Number.isFinite(rate) || rate <= 0 || rate > 100) {
+    if (!usePrivateB2BRate && (!Number.isFinite(rate) || rate <= 0 || rate > 100)) {
       setError("Saisis un taux annuel valide pour les pénalités de retard.");
       return;
     }
@@ -678,7 +683,7 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
           operationCategory,
           vatOnDebits,
           buyerPurchaseOrderNumber: buyerPurchaseOrderNumber.trim(),
-          latePenaltyRatePercent: rate,
+          latePenaltyRatePercent: usePrivateB2BRate ? "BCE_PLUS_10" : rate,
         }),
       });
       const result = (await response.json()) as { issued?: IssuedReference; error?: string };
@@ -1462,8 +1467,17 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
                     value={latePenaltyRate}
                     onChange={(event) => setLatePenaltyRate(event.target.value)}
                     placeholder="À renseigner"
+                    disabled={busy || !canIssue || usePrivateB2BRate}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={usePrivateB2BRate}
+                    onChange={(event) => setUsePrivateB2BRate(event.target.checked)}
                     disabled={busy || !canIssue}
                   />
+                  BCE + 10 points (entreprises privées, sauf autre taux convenu)
                 </label>
                 <label>
                   N° bon de commande du client (si applicable)
@@ -1488,7 +1502,13 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
               <button
                 className="primaryButton"
                 type="button"
-                disabled={!canIssue || busy || !serviceOn || !dueOn || !latePenaltyRate}
+                disabled={
+                  !canIssue ||
+                  busy ||
+                  !serviceOn ||
+                  !dueOn ||
+                  (!usePrivateB2BRate && !latePenaltyRate)
+                }
                 onClick={() => void issue()}
               >
                 Émettre la facture et attribuer son numéro définitif

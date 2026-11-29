@@ -88,6 +88,7 @@ export type QuoteDocumentData = {
   company: QuoteDocumentCompanyProfile;
   client: {
     id: string;
+    type: ClientRecord["type"];
     displayName: string;
     contactName: string;
     addressLine1: string;
@@ -424,6 +425,7 @@ export function buildQuoteDocumentData(input: BuildQuoteDocumentDataInput): Quot
     company: input.company,
     client: {
       id: client.id,
+      type: client.type,
       displayName: clientDisplayName(client),
       contactName: resolvePrimaryContactName(client, commercialCase),
       addressLine1: client.addressLine1,
