@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { DirectInvoiceComposer } from "@/components/direct-invoice-composer";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, FileDown } from "lucide-react";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/billing/preparation-followup";
 import { belongsToBillingSource } from "@/lib/billing/domain";
 import type {
+  BillingDocumentLine,
   BillingDraft,
   BillingPayload,
   BillingSource,
@@ -95,13 +97,10 @@ export function BillingWorkspace({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState(quoteId ?? "");
-  const [type, setType] = useState<BillingType>("DEPOSIT");
+  const [type, setType] = useState<BillingType>("STANDARD");
   const [mode, setMode] = useState<"AMOUNT" | "PERCENT" | "LINES">("PERCENT");
   const [lineValues, setLineValues] = useState<Record<string, string>>({});
   const [value, setValue] = useState("");
-  const [manualDescription, setManualDescription] = useState("Travaux réalisés");
-  const [manualAmount, setManualAmount] = useState("");
-  const [manualVat, setManualVat] = useState("20");
   const [extraDescription, setExtraDescription] = useState("");
   const [extraAmount, setExtraAmount] = useState("");
   const [extraVat, setExtraVat] = useState("20");
@@ -164,7 +163,7 @@ export function BillingWorkspace({
   )?.chantierId;
   const activeChantierId = chantierChoices.some((site) => site.id === selectedChantier)
     ? selectedChantier
-    : (linkedChantierId ?? linkedBlockedChantierId ?? chantierChoices[0]?.id ?? "");
+    : (linkedChantierId ?? linkedBlockedChantierId ?? "");
   const activeMarketIssue = marketIssues.find((issue) => issue.chantierId === activeChantierId);
   const activeResolution = data?.manualMarketResolutions?.find(
     (resolution) => resolution.chantierId === activeChantierId,
@@ -367,30 +366,15 @@ export function BillingWorkspace({
       "Le marché manuel en doublon a été retiré. Le devis et le chantier sont conservés.",
     );
   }
-  async function saveManualMarket() {
-    if (!activeChantierId) return;
-    const amountHtCents = parseMoney(manualAmount);
-    const vatRatePercent = Number(manualVat.replace(",", "."));
-    if (!Number.isSafeInteger(amountHtCents) || amountHtCents <= 0) {
-      setError("Saisis un montant de marché HT positif.");
-      return;
-    }
-    if (!manualDescription.trim() || !Number.isFinite(vatRatePercent)) {
-      setError("Indique la prestation et un taux de TVA.");
-      return;
-    }
-    await write(
-      {
-        action: "SET_MANUAL_MARKET",
-        chantierId: activeChantierId,
-        description: manualDescription.trim(),
-        amountHtCents,
-        vatRatePercent,
-      },
-      "Marché sans devis enregistré. Tu peux maintenant préparer un projet.",
+  async function saveDirectInvoice(requestId: string, documentLines: BillingDocumentLine[]) {
+    if (!activeChantierId || !data?.canWrite || busy) return;
+    const result = await write(
+      { action: "CREATE_DIRECT", chantierId: activeChantierId, documentLines, requestId },
+      "Brouillon enregistré, aucune facture émise.",
     );
+    const created = result?.drafts.find((draft) => draft.requestId === requestId);
+    if (created) router.push(`/facturation/${encodeURIComponent(created.id)}`);
   }
-
   async function addExtra() {
     if (!activeChantierId || !active) return;
     const amountHtCents = parseMoney(extraAmount);
@@ -708,6 +692,9 @@ export function BillingWorkspace({
                   setError("");
                 }}
               >
+                <option value="" disabled>
+                  Choisir le chantier…
+                </option>
                 {chantierChoices.map((site) => (
                   <option key={site.id} value={site.id}>
                     {site.name} · {site.client}
@@ -715,7 +702,7 @@ export function BillingWorkspace({
                 ))}
               </select>
             ) : (
-              <p>Aucun chantier avec un devis retenu éligible à la facturation.</p>
+              <p>Aucun chantier disponible.</p>
             )}
           </label>
           {activeMarketIssue ? (
@@ -755,50 +742,19 @@ export function BillingWorkspace({
                 Ouvrir la fiche chantier
               </a>
             </div>
-          ) : sources.length === 0 ? (
-            <div className="invoiceCard">
-              <h3>Chantier sans devis retenu</h3>
-              <p>
-                Renseigne un marché simplifié pour préparer une facture. Ce montant constitue une
-                base de travail interne, sans émission officielle.
-              </p>
-              <label>
-                Désignation des travaux
-                <input
-                  value={manualDescription}
-                  maxLength={4000}
-                  onChange={(event) => setManualDescription(event.target.value)}
-                />
-              </label>
-              <label>
-                Montant total HT
-                <input
-                  value={manualAmount}
-                  inputMode="decimal"
-                  placeholder="Ex. 1500,00"
-                  onChange={(event) => setManualAmount(event.target.value)}
-                />
-              </label>
-              <label>
-                Taux de TVA applicable (%), à confirmer selon le chantier
-                <input
-                  value={manualVat}
-                  inputMode="decimal"
-                  onChange={(event) => setManualVat(event.target.value)}
-                />
-              </label>
-              <button
-                className="primaryButton"
-                type="button"
-                disabled={!data.canWrite || busy}
-                onClick={() => void saveManualMarket()}
-              >
-                Enregistrer le marché simplifié
-              </button>
-            </div>
+          ) : !active ? (
+            activeChantierId && (
+              <DirectInvoiceComposer
+                key={activeChantierId}
+                canWrite={data.canWrite}
+                busy={busy}
+                onSave={saveDirectInvoice}
+              />
+            )
           ) : (
             <>
               <div>
+                <h3>Éditeur de facture</h3>
                 <strong>Marché global du chantier</strong>
                 <p>
                   {active?.quoteLabel} · {active?.lines?.length ?? 0} prestations. Tous les devis
@@ -809,6 +765,15 @@ export function BillingWorkspace({
                 <b>Contrat :</b> {money(active?.contractHtCents ?? 0)} HT · <b>Déjà préparé :</b>{" "}
                 {money(used)} HT · <b>Disponible :</b> {money(remaining)} HT
               </p>
+              {type !== "PROGRESS" && (active.lines?.length ?? 0) > 0 && (
+                <ul aria-label="Ouvrages du marché">
+                  {active.lines?.map((line) => (
+                    <li key={line.lineId}>
+                      {line.description} · {money(line.amountHtCents)} HT
+                    </li>
+                  ))}
+                </ul>
+              )}
               <label>
                 Type{" "}
                 <select
@@ -951,7 +916,7 @@ export function BillingWorkspace({
                 disabled={!data.canWrite || busy || remaining <= 0 || Boolean(progressPreviewError)}
                 onClick={() => void create()}
               >
-                Créer le projet
+                Ouvrir le brouillon de facture
               </button>
             </>
           )}

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BillingWorkElements, invoiceVatRates } from "@/components/billing-work-elements";
 import { InvoiceOuvragesNavigator } from "@/components/invoice-ouvrages-navigator";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,6 +12,8 @@ import {
 } from "@/lib/billing/document-lines";
 import {
   DEFAULT_BILLING_TITLES,
+  billingWorkUnitPrice,
+  billingDocumentLineSchema,
   type BillingDocumentLine,
   type BillingDraft,
   type BillingPayload,
@@ -25,7 +28,13 @@ import { previewNativeCreditNote } from "@/lib/billing/native-credit-preview";
 
 import { billingMarketIssueMessage, type BillingMarketIssue } from "@/lib/billing/market-sources";
 
-type IssuedReference = { id: string; draftId: string; number: string; issuedAt: string };
+type IssuedReference = {
+  id: string;
+  draftId: string;
+  number: string;
+  issuedAt: string;
+  deliveryStatus?: "PENDING" | "SENT" | "UNKNOWN";
+};
 type IssuedCreditReference = {
   id: string;
   originalInvoiceId: string;
@@ -88,7 +97,7 @@ function serialize(row: EditableRow): BillingDocumentLine | null {
     (row.origin !== "TITLE" && quantity <= 0)
   )
     return null;
-  return {
+  const line = {
     id: row.id,
     origin: row.origin,
     ...(row.headingLevel ? { headingLevel: row.headingLevel } : {}),
@@ -101,7 +110,9 @@ function serialize(row: EditableRow): BillingDocumentLine | null {
     unit: row.unit,
     unitPriceCents,
     vatRatePercent: row.vatRatePercent,
+    ...(row.workElements?.length ? { workElements: row.workElements } : {}),
   };
+  return billingDocumentLineSchema.safeParse(line).data ?? null;
 }
 const labels: Record<BillingDraft["type"], string> = {
   STANDARD: "Facture classique",
@@ -188,6 +199,8 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
   const [canIssue, setCanIssue] = useState(false);
   const [marketIssue, setMarketIssue] = useState<BillingMarketIssue>();
   const [issued, setIssued] = useState<IssuedReference | null>(null);
+  const [invoiceRecipient, setInvoiceRecipient] = useState("");
+  const [canSendInvoice, setCanSendInvoice] = useState(false);
   const [canIssueCredits, setCanIssueCredits] = useState(false);
   const [issuedCredits, setIssuedCredits] = useState<IssuedCreditReference[]>([]);
   const [creditPosition, setCreditPosition] = useState<CreditPosition | null>(null);
@@ -233,6 +246,7 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
     );
     setMarketIssue(marketIssue);
     setCanIssue(Boolean(json.canIssue) && !marketIssue);
+    setCanSendInvoice(Boolean(json.canWrite && json.canIssue));
     const currentIssued = json.issuedInvoices?.find((item) => item.draftId === draftId) ?? null;
     setIssued(currentIssued);
     setCanIssueCredits(Boolean(json.canIssueCredits));
@@ -325,9 +339,13 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
   const navigationRows = rows.map(
     (row, index) => parsedRows[index] ?? { ...row, quantity: 0, unitPriceCents: 0 },
   );
-  const rates = [...new Set(draft?.contractTaxGroups.map((rate) => rate.ratePercent) ?? [20])].sort(
-    (a, b) => a - b,
-  );
+  const rates = [
+    ...new Set(
+      draft?.directWithoutMarket
+        ? [...invoiceVatRates, ...draft.contractTaxGroups.map((rate) => rate.ratePercent)]
+        : (draft?.contractTaxGroups.map((rate) => rate.ratePercent) ?? [20]),
+    ),
+  ].sort((a, b) => a - b);
   const titleChoices = payload?.invoiceTitles ?? [...DEFAULT_BILLING_TITLES];
   const availableTitles = titleChoices.includes(label) ? titleChoices : [label, ...titleChoices];
   const priorProjects =
@@ -579,6 +597,44 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
     }
   }
 
+  async function sendIssuedInvoice() {
+    const to = invoiceRecipient.trim();
+    if (!issued || issued.deliveryStatus || !canSendInvoice || busy || !to) return;
+    if (!window.confirm(`Envoyer le PDF officiel de la facture ${issued.number} à ${to} ?`)) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(
+        `/api/desktop/billing/issued/${encodeURIComponent(issued.id)}/send`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to, confirmed: true }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        const errors: Record<string, string> = {
+          BILLING_EMAIL_REQUEST_INVALID: "Vérifie l’adresse e-mail du destinataire.",
+          BILLING_EMAIL_NOT_CONFIGURED: "Le service d’envoi PAPOT n’est pas configuré.",
+          BILLING_EMAIL_ATTEMPT_EXISTS: "Un envoi a déjà été tenté pour cette facture.",
+        };
+        throw new Error(
+          errors[result.error] ??
+            "Envoi non confirmé. Vérifie la boîte mail avant toute autre tentative.",
+        );
+      }
+      setIssued({ ...issued, deliveryStatus: "SENT" });
+      setNotice(`Facture ${issued.number} envoyée à ${to}.`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Envoi non confirmé.");
+      await reload().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function issue() {
     if (
       !draft ||
@@ -763,7 +819,9 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
             {draft.affairName} · {draft.clientName}
           </p>
           <div className="invoiceReferences">
-            {draft.sourceMode === "CHANTIER" ? (
+            {draft.directWithoutMarket ? (
+              <span>Facture sans devis</span>
+            ) : draft.sourceMode === "CHANTIER" ? (
               <>
                 <span>{draft.quoteLabel}</span>
                 {(draft.sourceQuoteIds ?? []).map((quoteId) => (
@@ -1023,6 +1081,19 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
                             : "Ligne ajoutée à cette facture"}
                         </small>
                       )}
+                      {row.origin === "FREE" &&
+                        (editorCanEdit || Boolean(row.workElements?.length)) && (
+                          <BillingWorkElements
+                            elements={row.workElements ?? []}
+                            disabled={!editorCanEdit || busy}
+                            onChange={(elements) =>
+                              alter(row.id, {
+                                workElements: elements.length ? elements : undefined,
+                                priceInput: euros(billingWorkUnitPrice(elements)),
+                              })
+                            }
+                          />
+                        )}
                     </td>
                     {row.origin === "TITLE" ? (
                       <td colSpan={6} className="invoiceTitleHint">
@@ -1066,6 +1137,7 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
                             inputMode="decimal"
                             disabled={!editorCanEdit}
                             value={row.priceInput}
+                            readOnly={Boolean(row.workElements?.length)}
                             onChange={(e) => alter(row.id, { priceInput: e.target.value })}
                           />
                         </td>
@@ -1309,6 +1381,38 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
               <a className="primaryButton" href={`/api/desktop/billing/issued/${issued.id}/pdf`}>
                 Télécharger la facture PDF
               </a>
+              {issued.deliveryStatus === "SENT" ? (
+                <p role="status">Facture envoyée par e-mail.</p>
+              ) : issued.deliveryStatus ? (
+                <p role="status">Envoi déjà tenté. Vérifie la boîte mail avant de renvoyer.</p>
+              ) : (
+                canSendInvoice && (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void sendIssuedInvoice();
+                    }}
+                  >
+                    <label>
+                      Adresse e-mail du destinataire
+                      <input
+                        type="email"
+                        required
+                        maxLength={240}
+                        value={invoiceRecipient}
+                        onChange={(event) => setInvoiceRecipient(event.target.value)}
+                        disabled={busy}
+                      />
+                    </label>
+                    <button className="primaryButton" type="submit" disabled={busy}>
+                      Envoyer la facture
+                    </button>
+                    <p className="invoiceHint">
+                      Une copie est envoyée à l’adresse interne configurée pour les devis.
+                    </p>
+                  </form>
+                )
+              )}
             </div>
           ) : (
             <>

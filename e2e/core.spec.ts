@@ -73,6 +73,32 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   expect(repeated.focusChantierId).toBe(first.focusChantierId);
   await page.goto(`/chantiers/${first.focusChantierId}`);
   await expect(page.locator("body")).toContainText("Affaire audit");
+  // Test the actual invoicing page and persisted draft, without official issuance.
+  await page.goto("/facturation");
+  await page.getByRole("button", { name: /Créer une facture/ }).click();
+  await page.getByLabel("Choisir un chantier à facturer").selectOption(first.focusChantierId);
+  const composer = page.getByRole("region", { name: "Éditeur de facture sans devis" });
+  await expect(composer).toBeVisible();
+  await expect(page.getByText("Enregistrer le marché simplifié")).toHaveCount(0);
+  await composer.getByRole("button", { name: "Ajouter un ouvrage" }).click();
+  await composer.getByLabel("Désignation", { exact: true }).fill("Meuble d’accueil");
+  await composer.getByLabel("Quantité", { exact: true }).fill("2");
+  await composer.getByText("Éléments de l’ouvrage · internes", { exact: true }).click();
+  await composer.getByRole("button", { name: "Ajouter un élément" }).click();
+  await composer.getByLabel("Élément 1", { exact: true }).fill("Panneaux internes");
+  await composer.getByLabel("Prix unitaire HT de l’élément").fill("125");
+  await composer.getByRole("button", { name: "Enregistrer le brouillon" }).click();
+  await expect(page).toHaveURL(/\/facturation\/[0-9a-f-]{36}$/);
+  const billing = await (await page.request.get("/api/desktop/billing")).json();
+  const invoice = billing.payload.drafts.find(
+    (draft: { chantierId: string }) => draft.chantierId === first.focusChantierId,
+  );
+  expect(invoice.status).toBe("DRAFT");
+  expect(invoice.amountHtCents).toBe(25000);
+  expect(invoice.documentLines).toHaveLength(1);
+  expect(invoice.documentLines[0].workElements[0].description).toBe("Panneaux internes");
+  expect(billing.payload.manualMarkets ?? []).toHaveLength(0);
+  expect(billing.issuedInvoices).toHaveLength(0);
   const users = await (await page.request.get("/api/admin/users")).json();
   const userId = users.users.find(
     (user: { username: string }) => user.username === "audit-admin",

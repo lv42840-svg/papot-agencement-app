@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   approveBillingDraft,
   createBillingDraft,
+  createDirectBillingDraft,
   type BillingPayload,
   type BillingSource,
 } from "../src/lib/billing/domain";
@@ -122,6 +123,60 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     expect(pdf).toContain("Client test SAS");
     expect(pdf).toContain("1200,00 EUR");
     expect(pdf).not.toContain("PROVISOIRE - NON FACTURE");
+  });
+
+  it("n’expose les éléments internes ni dans le registre officiel ni dans le PDF", () => {
+    const draft = createDirectBillingDraft(
+      source,
+      {
+        requestId: crypto.randomUUID(),
+        documentLines: [
+          {
+            id: crypto.randomUUID(),
+            origin: "FREE",
+            sourceLineId: null,
+            description: "Meuble accueil",
+            quantity: 2,
+            unit: "u",
+            unitPriceCents: 12500,
+            vatRatePercent: 20,
+            workElements: [
+              {
+                id: crypto.randomUUID(),
+                description: "Panneaux information interne",
+                quantity: 1,
+                unitPriceCents: 12500,
+              },
+            ],
+          },
+        ],
+      },
+      "Nadia",
+      new Date("2026-11-19T09:00:00Z"),
+    );
+    const prepared = { ...empty(), drafts: [draft] };
+    const approved = approveBillingDraft(
+      prepared,
+      draft.id,
+      draft.updatedAt,
+      "Nadia",
+      new Date("2026-11-19T10:00:00Z"),
+    );
+    const result = issueNativeInvoice(
+      { ...prepared, drafts: [approved] },
+      prepare(approved.id, approved.updatedAt),
+      company,
+      client,
+      "Nadia",
+      new Date("2026-11-20T10:00:00Z"),
+    );
+    const [invoice] = result.nativeInvoiceLedger!.invoices;
+    expect(invoice.documentLines).toHaveLength(1);
+    expect(invoice.documentLines[0]).not.toHaveProperty("workElements");
+    expect(JSON.stringify(invoice)).not.toContain("Panneaux information interne");
+    const pdf = Buffer.from(generateNativeInvoicePdf(invoice)).toString("latin1");
+    expect(pdf).toContain("Meuble accueil");
+    expect(pdf).not.toContain("Panneaux information interne");
   });
 
   it("numérote aussi un devis retenu sans chantier sans utiliser une autre série", () => {

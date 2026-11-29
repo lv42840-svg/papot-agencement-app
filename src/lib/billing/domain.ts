@@ -43,6 +43,21 @@ export const billingLineProgressSchema = z.object({
 });
 export type BillingLineProgress = z.infer<typeof billingLineProgressSchema>;
 
+export const billingWorkElementSchema = z.object({
+  id: z.string().uuid(),
+  description: z.string().trim().min(1).max(500),
+  quantity: z.number().finite().positive().max(1000000),
+  unitPriceCents: centsSchema,
+});
+export type BillingWorkElement = z.infer<typeof billingWorkElementSchema>;
+
+export function billingWorkUnitPrice(elements: readonly BillingWorkElement[]): number {
+  return elements.reduce(
+    (total, element) => total + Math.round(element.quantity * element.unitPriceCents),
+    0,
+  );
+}
+
 export const billingDocumentLineSchema = z
   .object({
     id: z.string().uuid(),
@@ -56,8 +71,17 @@ export const billingDocumentLineSchema = z
     unit: z.string().trim().max(40),
     unitPriceCents: centsSchema,
     vatRatePercent: z.number().finite().min(0).max(100),
+    workElements: z.array(billingWorkElementSchema).min(1).max(50).optional(),
   })
   .superRefine((line, ctx) => {
+    if (
+      line.workElements &&
+      (line.origin !== "FREE" ||
+        new Set(line.workElements.map((element) => element.id)).size !== line.workElements.length ||
+        billingWorkUnitPrice(line.workElements) !== line.unitPriceCents)
+    ) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "BILLING_WORK_ELEMENTS_INVALID" });
+    }
     if (line.origin !== "FREE" && line.allocationLineId != null) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "BILLING_DOCUMENT_ALLOCATION_INVALID" });
     }
@@ -105,6 +129,7 @@ export type BillingSource = z.infer<typeof billingSourceSchema>;
 export const billingDraftSchema = billingSourceSchema.extend({
   id: z.string().uuid(),
   requestId: z.string().uuid(),
+  directWithoutMarket: z.literal(true).optional(),
   status: z.enum(["DRAFT", "APPROVED"]),
   approvedAt: dateTimeSchema.optional(),
   approvedByName: z.string().trim().min(1).optional(),
@@ -340,6 +365,18 @@ export const billingPayloadSchema = z.object({
   invoiceTitles: billingTitlesSchema.optional(),
   financialLedger: billingFinancialLedgerSchema.optional(),
   nativeInvoiceLedger: nativeInvoiceLedgerSchema.optional(),
+  invoiceDeliveries: z
+    .array(
+      z.object({
+        invoiceId: z.string().uuid(),
+        attemptId: z.string().uuid(),
+        to: z.string().email().max(240),
+        at: dateTimeSchema,
+        by: z.string().trim().min(1),
+        status: z.enum(["PENDING", "SENT", "UNKNOWN"]),
+      }),
+    )
+    .optional(),
   nativeCreditNoteLedger: nativeCreditNoteLedgerSchema.optional(),
   testSandbox: billingTestSandboxSchema.optional(),
 });
@@ -361,6 +398,7 @@ export function preparedHtCents(
 }
 
 export function belongsToBillingSource(draft: BillingDraft, source: BillingSource): boolean {
+  if (draft.directWithoutMarket) return draft.quoteId === source.quoteId;
   if (source.sourceMode === "CHANTIER") {
     return Boolean(source.chantierId && draft.chantierId === source.chantierId);
   }
@@ -557,6 +595,42 @@ export function createBillingDraft(
   });
 }
 
+/** A standalone invoice does not create or change a chantier market. */
+export function createDirectBillingDraft(
+  context: Pick<
+    BillingSource,
+    "commercialCaseId" | "chantierId" | "clientId" | "clientName" | "affairName"
+  >,
+  input: { requestId: string; documentLines: BillingDocumentLine[] },
+  actorName: string,
+  now = new Date(),
+): BillingDraft {
+  const totals = calculateInvoiceDocumentTotals(input.documentLines);
+  const id = globalThis.crypto.randomUUID();
+  return billingDraftSchema.parse({
+    ...context,
+    ...totals,
+    id,
+    quoteId: id,
+    requestId: input.requestId,
+    directWithoutMarket: true,
+    quoteLabel: "Facture sans devis",
+    sourceQuoteIds: [],
+    contractHtCents: totals.amountHtCents,
+    contractTaxGroups: totals.taxGroups,
+    documentLines: input.documentLines,
+    status: "DRAFT",
+    type: "STANDARD",
+    label: "Facture de travaux",
+    notes: "",
+    cumulativePercent: null,
+    createdAt: now.toISOString(),
+    createdByName: actorName,
+    updatedAt: now.toISOString(),
+    updatedByName: actorName,
+  });
+}
+
 export function updateBillingDraft(
   payload: BillingPayload,
   draftId: string,
@@ -667,7 +741,11 @@ export function updateBillingDocument(
       }
       seenQuoteIds.add(line.sourceLineId);
     }
-    if (line.origin !== "TITLE" && !allowedRates.has(line.vatRatePercent)) {
+    if (
+      !draft.directWithoutMarket &&
+      line.origin !== "TITLE" &&
+      !allowedRates.has(line.vatRatePercent)
+    ) {
       throw new Error("BILLING_DOCUMENT_VAT_OUTSIDE_CONTRACT");
     }
     const allocationId = allocatedBillingLineId(line);
@@ -715,7 +793,7 @@ export function updateBillingDocument(
         draft.lineProgress?.find((previous) => previous.lineId === row.lineId)?.cumulativeHtCents,
     ) ?? false;
   const priorCents = preparedForBillingSource(payload, draft, draft.id);
-  if (totals.amountHtCents + priorCents > draft.contractHtCents) {
+  if (!draft.directWithoutMarket && totals.amountHtCents + priorCents > draft.contractHtCents) {
     throw new Error("BILLING_AMOUNT_EXCEEDS_CONTRACT");
   }
   const financialChange =
@@ -736,6 +814,7 @@ export function updateBillingDocument(
     );
   }
   if (
+    !draft.directWithoutMarket &&
     (financialChange || progressChanged || sourceAllocationChanged) &&
     payload.drafts
       .slice(index + 1)
@@ -758,6 +837,9 @@ export function updateBillingDocument(
     label: input.label,
     notes: input.notes,
     documentLines,
+    ...(draft.directWithoutMarket
+      ? { contractHtCents: totals.amountHtCents, contractTaxGroups: totals.taxGroups }
+      : {}),
     ...(recalculatedProgress
       ? { lineProgress: recalculatedProgress.lineProgress, cumulativePercent: null }
       : {}),
