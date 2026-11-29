@@ -56,9 +56,14 @@ export function DirectChantierForm({ clients }: { clients: { id: string; label: 
         {clients.length ? (
           <form onSubmit={submit}>
             <fieldset disabled={busy} style={{ display: "grid", gap: 12, border: 0, padding: 0 }}>
-              <label>
-                Client
-                <select required value={clientId} onChange={(e) => setClientId(e.target.value)}>
+              <div>
+                <label htmlFor="direct-chantier-client">Client</label>
+                <select
+                  id="direct-chantier-client"
+                  required
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                >
                   <option value="">Choisir un client</option>
                   {clients.map((client) => (
                     <option key={client.id} value={client.id}>
@@ -66,7 +71,7 @@ export function DirectChantierForm({ clients }: { clients: { id: string; label: 
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
               <label>
                 Nom du chantier
                 <input
