@@ -95,8 +95,15 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   const info = page.getByRole("region", { name: "Informations générales de la facture" });
   await info.getByRole("button", { name: "Modifier", exact: true }).click();
   await info.getByLabel("Conditions de règlement").selectOption("45 jours fin de mois");
+  const paymentSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().includes("/details?mode=facture-directe"),
+  );
   await info.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(info).toContainText("45 jours fin de mois");
+  expect((await paymentSave).status()).toBe(200);
+  await expect(info.getByRole("button", { name: "Modifier", exact: true })).toBeVisible();
+  await expect(info.getByText("45 jours fin de mois", { exact: true })).toBeVisible();
   // SQLite mode does not provide the PostgreSQL library repository. Exercise
   // the real shared picker and assert its payload, then persist the selected
   // component's snapshot without a library reference in this local run.
@@ -127,8 +134,16 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await ouvrage.getByPlaceholder("Rechercher un composant…").fill("Heure pose");
   await ouvrage.getByRole("button", { name: /Heure pose/ }).click();
   await ouvrage.getByLabel("Prix unitaire HT ouvrage").fill("80");
+  const richSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/rich-text?mode=facture-directe"),
+  );
   await ouvrage.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  expect((await richSave).status()).toBe(200);
   await expect(ouvrage).toHaveCount(0);
+  await page.reload();
+  await expect(info.getByText("45 jours fin de mois", { exact: true })).toBeVisible();
   expect(selectedFromLibrary).toBe(testLibrary);
   await page.getByLabel("Valeur de la remise client").fill("10");
   await page.getByRole("button", { name: "Appliquer", exact: true }).click();
@@ -159,11 +174,14 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
       expect.objectContaining({
         description: "Intervention",
         unitPriceCents: 7200,
-        workElements: undefined,
       }),
     ],
   });
   expect(directBilling.issuedInvoices).toHaveLength(0);
+  expect(directBilling.payload.drafts[0].documentLines[0]).not.toHaveProperty("workElements");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Valider en interne et verrouiller" }).click();
+  await expect(page.getByText("VALIDÉ EN INTERNE · NON ÉMIS")).toBeVisible();
   const affair = await post("/api/desktop/commercial", {
     action: "create",
     name: "Affaire audit",

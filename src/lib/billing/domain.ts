@@ -728,6 +728,7 @@ export function updateBillingDocument(
   const index = payload.drafts.findIndex((candidate) => candidate.id === draftId);
   if (index < 0) throw new Error("BILLING_DRAFT_NOT_FOUND");
   const draft = payload.drafts[index];
+  if (draft.directEditorPaymentTerms) throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.status !== "DRAFT") throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.updatedAt !== input.expectedUpdatedAt) throw new Error("BILLING_VERSION_CONFLICT");
   assertBillingVisaEditable(payload, draftId);
@@ -878,7 +879,6 @@ export function approveBillingDraft(
 ): BillingDraft {
   const draft = payload.drafts.find((item) => item.id === draftId);
   if (!draft) throw new Error("BILLING_DRAFT_NOT_FOUND");
-  if (draft.directEditorPaymentTerms) throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.status !== "DRAFT") throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.updatedAt !== expectedUpdatedAt) throw new Error("BILLING_VERSION_CONFLICT");
   assertBillingVisaAllowsApproval(payload, draft);
