@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuoteEditorApi } from "./quote-editor-mode";
+import { useDirectInvoiceMode, useQuoteEditorApi } from "./quote-editor-mode";
 
 import { CheckCircle2, Percent, Save, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -45,6 +45,7 @@ export function QuoteLegalDetailsEditor({
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
   const quoteApi = useQuoteEditorApi();
+  const invoice = useDirectInvoiceMode();
   const editable = canWrite && quote.status === "DRAFT";
   const lines = useMemo(
     () => quote.model.items.filter((item): item is QuoteLine => item.kind === "LINE"),
@@ -156,7 +157,12 @@ export function QuoteLegalDetailsEditor({
   const scheduleReady = quoteHasCompleteWorkSchedule(quote);
 
   return (
-    <section className="panel quoteLegalPanel" aria-label="Données légales et TVA du devis">
+    <section
+      className="panel quoteLegalPanel"
+      aria-label={
+        invoice ? "Données légales et TVA de la facture" : "Données légales et TVA du devis"
+      }
+    >
       <div className="quoteLegalHeading">
         <div>
           <p className="eyebrow">Préparation du PDF</p>

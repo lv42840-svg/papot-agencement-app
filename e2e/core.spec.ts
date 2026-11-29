@@ -97,6 +97,27 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await info.getByLabel("Conditions de règlement").selectOption("45 jours fin de mois");
   await info.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(info).toContainText("45 jours fin de mois");
+  // SQLite mode does not provide the PostgreSQL library repository. Exercise
+  // the real shared picker and assert its payload, then persist the selected
+  // component's snapshot without a library reference in this local run.
+  const testLibrary = "00000000-0000-4000-8000-0000000000c1";
+  let selectedFromLibrary: string | undefined;
+  await page.route("**/api/desktop/library", async (route) => {
+    await route.fulfill({
+      json: { version: 0, payload: { schemaVersion: 1, components: [], ouvrages: [] } },
+    });
+  });
+  await page.route("**/api/desktop/quotes?mode=facture-directe", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body?.action === "upsertOuvrage") {
+      const component = body.components[0];
+      selectedFromLibrary = component?.libraryComponentId;
+      delete component.libraryComponentId;
+      await route.continue({ postData: JSON.stringify(body) });
+      return;
+    }
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Ouvrage", exact: true }).click();
   const ouvrage = page.locator("form.quoteOuvrageEditing");
   await ouvrage.getByRole("textbox", { name: "Désignation de l’ouvrage" }).fill("Intervention");
@@ -108,6 +129,7 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await ouvrage.getByLabel("Prix unitaire HT ouvrage").fill("80");
   await ouvrage.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(ouvrage).toHaveCount(0);
+  expect(selectedFromLibrary).toBe(testLibrary);
   await page.getByLabel("Valeur de la remise client").fill("10");
   await page.getByRole("button", { name: "Appliquer", exact: true }).click();
   await expect(page.getByText(/−8,00/).first()).toBeVisible();
