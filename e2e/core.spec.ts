@@ -145,8 +145,22 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await page.reload();
   await expect(info.getByText("45 jours fin de mois", { exact: true })).toBeVisible();
   expect(selectedFromLibrary).toBe(testLibrary);
-  await page.getByLabel("Valeur de la remise client").fill("10");
-  await page.getByRole("button", { name: "Appliquer", exact: true }).click();
+  const discountField = page.getByLabel("Valeur de la remise client");
+  const applyDiscount = page.getByRole("button", { name: "Appliquer", exact: true });
+  // The server HTML renders an empty field before React hydrates it.
+  // Wait for its controlled value to make the action available.
+  await expect(async () => {
+    await discountField.fill("");
+    await discountField.pressSequentially("10");
+    await expect(applyDiscount).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  const discountSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/pricing?mode=facture-directe"),
+  );
+  await applyDiscount.click();
+  expect((await discountSave).status()).toBe(200);
   await expect(page.getByText(/−8,00/).first()).toBeVisible();
   const quotesBeforeInvoice = await (await page.request.get("/api/desktop/quotes")).json();
   expect(quotesBeforeInvoice.payload.quotes).not.toEqual(
