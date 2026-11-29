@@ -9,6 +9,7 @@ import {
 } from "@/lib/desktop/request-context";
 import {
   createBillingDraft,
+  createDirectBillingDraft,
   approveBillingDraft,
   updateBillingDraft,
   updateBillingDocument,
@@ -48,6 +49,22 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const billingMutationSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("CREATE_DIRECT"),
+      requestId: z.string().uuid(),
+      chantierId: z.string().uuid(),
+      documentLines: z
+        .array(billingDocumentLineSchema)
+        .min(1)
+        .max(200)
+        .refine(
+          (lines) =>
+            lines.every((line) => line.origin === "FREE" && line.allocationLineId == null) &&
+            new Set(lines.map((line) => line.id)).size === lines.length,
+        ),
+    })
+    .strict(),
   z
     .object({
       action: z.literal("SET_DRAFT_RETENTION"),
@@ -233,6 +250,7 @@ function publicBillingPayload(payload: BillingPayload): BillingPayload {
   delete safe.nativeInvoiceLedger;
   delete safe.nativeCreditNoteLedger;
   delete safe.testSandbox;
+  delete safe.invoiceDeliveries;
   return safe;
 }
 
@@ -295,6 +313,8 @@ export async function GET() {
         draftId: invoice.draftId,
         number: invoice.number,
         issuedAt: invoice.issuedAt,
+        deliveryStatus: payload.invoiceDeliveries?.find((item) => item.invoiceId === invoice.id)
+          ?.status,
         chantierId: invoice.chantierId,
         clientName: invoice.buyer.name,
         affairName: invoice.affairName,
@@ -365,6 +385,7 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const needsMarket =
       input.action === "CREATE" ||
+      input.action === "CREATE_DIRECT" ||
       input.action === "SET_MANUAL_MARKET" ||
       input.action === "ADD_EXTRA" ||
       input.action === "SET_VISA_REQUIREMENT";
@@ -375,8 +396,12 @@ export async function POST(request: Request) {
     const [quotes, chantiers, commercial, clients] = await Promise.all([
       checkCurrentMarket ? loadBillingSources() : [],
       checkCurrentMarket ? createChantiersRepository().load() : null,
-      input.action === "SET_MANUAL_MARKET" ? createCommercialRepository().load() : null,
-      input.action === "SET_MANUAL_MARKET" ? (await createClientsRepository()).load() : null,
+      input.action === "SET_MANUAL_MARKET" || input.action === "CREATE_DIRECT"
+        ? createCommercialRepository().load()
+        : null,
+      input.action === "SET_MANUAL_MARKET" || input.action === "CREATE_DIRECT"
+        ? (await createClientsRepository()).load()
+        : null,
     ]);
     const repository = createBillingRepository();
     const payload = await repository.mutate((current) => {
@@ -487,7 +512,41 @@ export async function POST(request: Request) {
         else markets.push(market);
         return { ...current, manualMarkets: markets };
       }
-      if (input.action === "CREATE") {
+      if (input.action === "CREATE_DIRECT") {
+        if (drafts.some((draft) => draft.requestId === input.requestId)) return current;
+        const chantier = chantiers?.chantiers.find((site) => site.id === input.chantierId);
+        if (!chantier) throw new Error("BILLING_QUOTE_NOT_AVAILABLE");
+        const affair = commercial?.cases.find(
+          (item) => item.id === chantier.sourceCommercialCaseId,
+        );
+        const client = clients?.clients.find((item) => item.id === affair?.clientId);
+        if (!affair || !client || client.isArchived)
+          throw new Error("BILLING_MARKET_WITHOUT_CLIENT");
+        if (
+          quotes.some((item) => item.chantierId === chantier.id) ||
+          affair.retainedQuoteIds.length > 0 ||
+          (current.manualMarkets ?? []).some((market) => market.chantierId === chantier.id) ||
+          (current.extras ?? []).some(
+            (extra) => extra.chantierId === chantier.id && extra.agreementStatus === "CONFIRMED",
+          ) ||
+          drafts.some((draft) => draft.chantierId === chantier.id && !draft.directWithoutMarket)
+        ) {
+          throw new Error("BILLING_MARKET_SOURCE_CONFLICT");
+        }
+        drafts.push(
+          createDirectBillingDraft(
+            {
+              chantierId: chantier.id,
+              commercialCaseId: affair.id,
+              clientId: client.id,
+              clientName: clientDisplayName(client),
+              affairName: chantier.name,
+            },
+            input,
+            context.user.displayName,
+          ),
+        );
+      } else if (input.action === "CREATE") {
         // Request IDs survive retries, including a retry after a connection timeout.
         if (drafts.some((draft) => draft.requestId === input.requestId)) return current;
         const chantier = chantiers?.chantiers.find(

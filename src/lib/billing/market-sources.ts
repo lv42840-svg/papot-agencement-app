@@ -191,6 +191,7 @@ export function buildChantierMarketSources(
 
 const marketIssueCodes = [
   "BILLING_MARKET_SOURCE_CONFLICT",
+  "BILLING_MARKET_DIRECT_INVOICE_EXISTS",
   "BILLING_MARKET_CLIENT_MISMATCH",
   "BILLING_MARKET_LINE_DUPLICATE",
   "BILLING_MARKET_LINES_LIMIT",
@@ -211,6 +212,9 @@ export function isBillingMarketIssue(code: string): code is BillingMarketIssueCo
 }
 
 export function billingMarketIssueMessage(code: BillingMarketIssueCode): string {
+  if (code === "BILLING_MARKET_DIRECT_INVOICE_EXISTS") {
+    return "Une facture sans devis existe déjà sur ce chantier. Vérifie son périmètre avant de facturer le nouveau marché.";
+  }
   if (code === "BILLING_MARKET_SOURCE_CONFLICT") {
     return "Ce chantier contient un marché simplifié et un devis retenu. Vérifie si les deux couvrent les mêmes travaux avant de préparer une nouvelle facture. Les documents existants restent consultables.";
   }
@@ -230,6 +234,12 @@ export function buildBillingSourceForChantier(
     manualMarkets.filter((market) => market.chantierId === chantier.id),
     extras.filter((extra) => extra.chantierId === chantier.id),
   )[0];
+  if (
+    source &&
+    drafts.some((draft) => draft.directWithoutMarket && draft.chantierId === chantier.id)
+  ) {
+    throw new Error("BILLING_MARKET_DIRECT_INVOICE_EXISTS");
+  }
   if (source && drafts.length) billingPreparationFollowup([source], drafts);
   return source;
 }
