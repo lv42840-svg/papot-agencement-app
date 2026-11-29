@@ -175,6 +175,66 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     }
   });
 
+  it("fige l'avancement cumulé d'une situation et affiche le montant propre à la période", () => {
+    const lineId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const market = {
+      ...source,
+      lines: [{ lineId, description: "Claustra test", amountHtCents: 100000, vatRatePercent: 20 }],
+    };
+    let payload = empty();
+    function issueProgress(
+      progress:
+        | { cumulativePercent: number }
+        | { linePercentages: { lineId: string; percent: number }[] },
+    ) {
+      const draft = createBillingDraft(
+        payload,
+        market,
+        { requestId: crypto.randomUUID(), type: "PROGRESS", ...progress },
+        "Nadia",
+        new Date("2026-11-19T09:00:00Z"),
+      );
+      const drafts = [...payload.drafts, draft];
+      const approved = approveBillingDraft(
+        { ...payload, drafts },
+        draft.id,
+        draft.updatedAt,
+        "Nadia",
+        new Date("2026-11-19T10:00:00Z"),
+      );
+      payload = issueNativeInvoice(
+        { ...payload, drafts: [...payload.drafts, approved] },
+        prepare(approved.id, approved.updatedAt),
+        company,
+        client,
+        "Nadia",
+        new Date("2026-11-20T12:00:00Z"),
+      );
+      return payload.nativeInvoiceLedger!.invoices.at(-1)!;
+    }
+    const first = issueProgress({ cumulativePercent: 25 });
+    expect(first.cumulativeProgressPercent).toBe(25);
+    expect(first.amountHtCents).toBe(25000);
+    const second = issueProgress({ linePercentages: [{ lineId, percent: 70 }] });
+    expect(second.cumulativeProgressPercent).toBeUndefined();
+    expect(
+      second.documentLines.find((line) => line.origin === "QUOTE")?.cumulativeProgressPercent,
+    ).toBe(70);
+    expect(second.amountHtCents).toBe(45000);
+    const pdf = Buffer.from(generateNativeInvoicePdf(second)).toString("latin1");
+    expect(pdf).toContain("Avancement cumulé : 70 %");
+    expect(pdf).toContain("Situation du jour HT");
+    expect(pdf).toContain("450,00 EUR");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "situation-papot-apercu.pdf"),
+        generateNativeInvoicePdf(second, { testOnly: true }),
+      );
+    }
+  });
+
   it("n’expose les éléments internes ni dans le registre officiel ni dans le PDF", () => {
     const draft = createDirectBillingDraft(
       source,

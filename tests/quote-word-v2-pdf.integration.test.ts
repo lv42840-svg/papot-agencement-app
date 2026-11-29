@@ -139,6 +139,13 @@ pdfIntegration("quote Word V2 PDF integration", () => {
       );
     }
 
+    if (artifactDir) {
+      const specimen = makeQuoteWordV2TestDocument("D-2026-OPTIONS-TEST");
+      specimen.pendingOptions = longQuoteDocument().pendingOptions.slice(0, 1);
+      const withOption = await renderQuoteWordV2Pdf(template, specimen);
+      await writeFile(path.join(artifactDir, "devis-papot-options-apercu.pdf"), withOption.pdf);
+    }
+
     const reference = await renderQuoteWordV2Pdf(template, referenceDocument);
     const changed = await renderQuoteWordV2Pdf(
       template,

@@ -250,6 +250,10 @@ export const billingVisaVersionSchema = z
     documentLabel: z.string().trim().min(1).max(240),
     documentNotes: z.string().max(4000),
     documentLines: z.array(billingDocumentLineSchema).min(1).max(1000),
+    cumulativeProgressPercent: z.number().finite().min(0).max(100).optional(),
+    cumulativeProgressByDocumentLine: z
+      .record(z.string().uuid(), z.number().finite().min(0).max(100))
+      .optional(),
     amountHtCents: centsSchema.positive(),
     vatCents: centsSchema,
     totalTtcCents: centsSchema.positive(),

@@ -125,6 +125,8 @@ export function generateNativeInvoicePdf(
     add(`0.83 G 0.5 w ${left} ${PAGE_HEIGHT - top} m ${right} ${PAGE_HEIGHT - top} l S`);
   const subdivide = (value: string, limit: number) =>
     value.split(/\r?\n/).flatMap((paragraph) => wrap(paragraph, limit));
+  const formatPercent = (value: number) =>
+    new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 6 }).format(value) + " %";
   const typeLabel = {
     STANDARD: "Facture classique",
     DEPOSIT: "Facture d'acompte",
@@ -184,6 +186,17 @@ export function generateNativeInvoicePdf(
         text(part, left, y, 9.5);
         y += 13;
       }
+      if (invoice.type === "PROGRESS" && invoice.cumulativeProgressPercent !== undefined) {
+        text(
+          "Avancement cumulé global : " + formatPercent(invoice.cumulativeProgressPercent),
+          left,
+          y + 4,
+          9.2,
+          true,
+          blue,
+        );
+        y += 17;
+      }
       y += 5;
     } else {
       text("Facture n° " + invoice.number, left, 40, 13, true, blue);
@@ -218,6 +231,14 @@ export function generateNativeInvoicePdf(
   for (const line of invoice.documentLines) {
     const isHeading = line.origin === "TITLE";
     const pieces = wrapTo(line.description, isHeading ? 498 : 249, 8.8);
+    if (
+      !isHeading &&
+      invoice.type === "PROGRESS" &&
+      line.cumulativeProgressPercent !== undefined &&
+      invoice.cumulativeProgressPercent === undefined
+    ) {
+      pieces.push("Avancement cumulé : " + formatPercent(line.cumulativeProgressPercent));
+    }
     let first = true;
     if (!isHeading) index += 1;
     for (const description of pieces) {
@@ -252,7 +273,11 @@ export function generateNativeInvoicePdf(
     y += 18;
   }
   const totalRows = [
-    { label: "Total net HT", amount: invoice.amountHtCents, bold: true },
+    {
+      label: invoice.type === "PROGRESS" ? "Situation du jour HT" : "Total net HT",
+      amount: invoice.amountHtCents,
+      bold: true,
+    },
     ...(taxRows.length <= 12 ? taxRows : []),
     { label: "TOTAL TTC", amount: invoice.totalTtcCents, bold: true },
     ...(invoice.retentionTtcCents > 0

@@ -64,6 +64,36 @@ describe("PDF des versions de visa provisoires", () => {
     expect(JSON.stringify(payload)).toBe(before);
   });
 
+  it("rend le pourcentage de la version présentée, pas les modifications ultérieures", () => {
+    const draft = createBillingDraft(
+      base(),
+      source,
+      {
+        requestId: crypto.randomUUID(),
+        type: "PROGRESS",
+        linePercentages: [{ lineId, percent: 37.5 }],
+      },
+      "Nadia",
+    );
+    const payload = presentBillingVisa(
+      { ...base(), drafts: [draft] },
+      {
+        draftId: draft.id,
+        expectedUpdatedAt: draft.updatedAt,
+        submittedTo: "Architecte",
+        submittedNotes: "",
+      },
+      "Nadia",
+    );
+    const visa = payload.visaVersions![0];
+    expect(visa.cumulativeProgressByDocumentLine).toEqual({
+      [draft.documentLines!.find((line) => line.origin === "QUOTE")!.id]: 37.5,
+    });
+    const text = Buffer.from(generateBillingVisaProvisionalPdf(visa, draft)).toString("latin1");
+    expect(text).toContain("Avancement cumulé : 37,5 %");
+    expect(text).toContain("NON FACTURE");
+  });
+
   it("affiche les conditions archivées de retenue sur le PDF provisoire", () => {
     const draft = createBillingDraft(
       base(),
