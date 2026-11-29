@@ -480,7 +480,7 @@ export async function POST(request: Request) {
           throw new Error("BILLING_MARKET_SOURCE_CONFLICT");
         }
         const client = clients?.clients.find((item) => item.id === affair?.clientId);
-        if (!affair || !client || client.isArchived) {
+        if (!chantier.sourceCommercialCaseId || !affair || !client || client.isArchived) {
           throw new Error("BILLING_MARKET_WITHOUT_CLIENT");
         }
         const markets = [...(current.manualMarkets ?? [])];
@@ -519,12 +519,15 @@ export async function POST(request: Request) {
         const affair = commercial?.cases.find(
           (item) => item.id === chantier.sourceCommercialCaseId,
         );
-        const client = clients?.clients.find((item) => item.id === affair?.clientId);
-        if (!affair || !client || client.isArchived)
+        const client = clients?.clients.find(
+          (item) =>
+            item.id === (chantier.sourceCommercialCaseId ? affair?.clientId : chantier.clientId),
+        );
+        if ((chantier.sourceCommercialCaseId && !affair) || !client || client.isArchived)
           throw new Error("BILLING_MARKET_WITHOUT_CLIENT");
         if (
           quotes.some((item) => item.chantierId === chantier.id) ||
-          affair.retainedQuoteIds.length > 0 ||
+          (affair?.retainedQuoteIds.length ?? 0) > 0 ||
           (current.manualMarkets ?? []).some((market) => market.chantierId === chantier.id) ||
           (current.extras ?? []).some(
             (extra) => extra.chantierId === chantier.id && extra.agreementStatus === "CONFIRMED",
@@ -537,7 +540,7 @@ export async function POST(request: Request) {
           createDirectBillingDraft(
             {
               chantierId: chantier.id,
-              commercialCaseId: affair.id,
+              commercialCaseId: chantier.sourceCommercialCaseId,
               clientId: client.id,
               clientName: clientDisplayName(client),
               affairName: chantier.name,

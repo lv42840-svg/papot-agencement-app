@@ -281,7 +281,7 @@ export type GrandPlanningChantierRow = {
   chantierId: string;
   name: string;
   reference: string | null;
-  plannedInstallDate: string;
+  plannedInstallDate: string | null;
   activities: GrandPlanningActivityRow[];
 };
 

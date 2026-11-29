@@ -399,7 +399,11 @@ export function PlanningExcelGrid({
                 </span>
               </div>
               {chantier.reference ? <small>{chantier.reference}</small> : null}
-              <small>Pose prévue {chantier.plannedInstallDate}</small>
+              <small>
+                {chantier.plannedInstallDate
+                  ? `Pose prévue ${chantier.plannedInstallDate}`
+                  : "Pose non planifiée"}
+              </small>
             </th>
             <td className="excelFixed excelFixedPlan excelMetricCell">
               {tripleValues(chantier.activities.map((activity) => activity.plannedHours))}

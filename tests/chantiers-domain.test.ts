@@ -167,7 +167,7 @@ describe("Chantiers V1 foundation", () => {
     const commercialCase = confirmedCommercialCase();
     const sourceCase = {
       ...commercialCase,
-      id: first.payload.chantiers[0].sourceCommercialCaseId,
+      id: first.payload.chantiers[0].sourceCommercialCaseId!,
     };
     expect(() =>
       launchChantierFromCommercial(

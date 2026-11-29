@@ -47,6 +47,7 @@ export function buildChantierMarketSources(
     const manual = manualMarkets.find((item) => item.chantierId === chantier.id);
     if (quotes.length && manual) throw new Error("BILLING_MARKET_SOURCE_CONFLICT");
     if (!quotes.length && !manual) continue;
+    if (!chantier.sourceCommercialCaseId) throw new Error("BILLING_MARKET_CLIENT_MISMATCH");
 
     if (!quotes.length && manual) {
       if (manual.commercialCaseId !== chantier.sourceCommercialCaseId) {

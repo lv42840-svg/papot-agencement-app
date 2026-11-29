@@ -133,7 +133,8 @@ export const chantierHistoryEventSchema = z.object({
 
 export const chantierRecordSchema = z.object({
   id: z.string().uuid(),
-  sourceCommercialCaseId: z.string().uuid(),
+  sourceCommercialCaseId: z.string().uuid().nullable(),
+  clientId: z.string().uuid().optional(),
   sourceEntryId: z.string().uuid().nullable(),
   initialRetainedQuoteIds: z.array(z.string().uuid()).max(1000).default([]),
   number: nullableText(80),
@@ -149,7 +150,7 @@ export const chantierRecordSchema = z.object({
   nextAction: nullableText(2000),
   status: chantierStatusSchema,
   isTest: z.boolean().optional(),
-  plannedInstallDate: dateOnlySchema,
+  plannedInstallDate: dateOnlySchema.nullable(),
   launchYear: z.number().int().min(2020).max(2100),
   launchDocuments: z.object({
     quote: launchDocumentStateSchema,

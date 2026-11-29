@@ -125,7 +125,8 @@ const errorMessages: Record<string, string> = {
     "L'affaire doit être confirmée avant d'ajouter un devis complémentaire.",
 };
 
-function formatDateOnly(value: string): string {
+function formatDateOnly(value: string | null): string {
+  if (!value) return "Non planifiée";
   const [year, month, day] = value.split("-").map(Number);
   return new Intl.DateTimeFormat("fr-FR", {
     day: "numeric",
@@ -192,13 +193,16 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
       const clientsBody = (await clientsResponse.json()) as ClientsSnapshot & { error?: string };
       const quotesBody = (await quotesResponse.json()) as QuotesSnapshot & { error?: string };
       if (!chantiersResponse.ok) throw new Error(chantiersBody.error ?? "CHANTIERS_LOAD_FAILED");
-      if (!commercialResponse.ok) throw new Error(commercialBody.error ?? "COMMERCIAL_LOAD_FAILED");
-      if (!clientsResponse.ok) throw new Error(clientsBody.error ?? "CLIENTS_LOAD_FAILED");
-      if (!quotesResponse.ok) throw new Error(quotesBody.error ?? "QUOTES_LOAD_FAILED");
+      if (!commercialResponse.ok && ![401, 403].includes(commercialResponse.status))
+        throw new Error(commercialBody.error ?? "COMMERCIAL_LOAD_FAILED");
+      if (!clientsResponse.ok && ![401, 403].includes(clientsResponse.status))
+        throw new Error(clientsBody.error ?? "CLIENTS_LOAD_FAILED");
+      if (!quotesResponse.ok && ![401, 403].includes(quotesResponse.status))
+        throw new Error(quotesBody.error ?? "QUOTES_LOAD_FAILED");
       setChantiersSnapshot(chantiersBody);
-      setCommercialSnapshot(commercialBody);
-      setClientsSnapshot(clientsBody);
-      setQuotesSnapshot(quotesBody);
+      setCommercialSnapshot(commercialResponse.ok ? commercialBody : null);
+      setClientsSnapshot(clientsResponse.ok ? clientsBody : null);
+      setQuotesSnapshot(quotesResponse.ok ? quotesBody : null);
     } catch (loadError) {
       const code = loadError instanceof Error ? loadError.message : "CHANTIERS_LOAD_FAILED";
       setError(errorMessages[code] ?? "Impossible de charger le chantier.");
@@ -224,9 +228,10 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
   );
   const clientRecord = useMemo(
     () =>
-      clientsSnapshot?.payload.clients.find((client) => client.id === commercialCase?.clientId) ??
-      null,
-    [clientsSnapshot, commercialCase?.clientId],
+      clientsSnapshot?.payload.clients.find(
+        (client) => client.id === (commercialCase?.clientId ?? chantier?.clientId),
+      ) ?? null,
+    [clientsSnapshot, commercialCase?.clientId, chantier?.clientId],
   );
 
   const mutateCommercial = useCallback(async (body: MutationBody, successMessage: string) => {
@@ -361,7 +366,7 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
           </p>
         </div>
         <div className="chantierHeadingActions">
-          {commercialCase && commercialCase.retainedQuoteIds.length > 0 ? (
+          {!chantier.sourceCommercialCaseId || commercialCase?.retainedQuoteIds.length ? (
             <button type="button" className="primaryButton" onClick={() => setActiveTab("billing")}>
               Factures de ce chantier
             </button>

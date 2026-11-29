@@ -42,6 +42,66 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     siret: "12345678901234",
     paymentTerms: "30 jours",
   });
+  // Follow the circuit-court entry point, without touching a commercial dossier.
+  await page.goto("/chantiers");
+  await page.getByRole("link", { name: "Créer un chantier", exact: true }).click();
+  await page.getByLabel("Client", { exact: true }).selectOption(client.focusClientId);
+  await page.getByLabel("Nom du chantier").fill("Dépannage circuit court");
+  await page.getByRole("button", { name: "Créer le chantier" }).click();
+  await expect(page).toHaveURL(/\/chantiers\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Dépannage circuit court" })).toBeVisible();
+  const directChantierId = page.url().split("/").at(-1);
+  const retryDirect = await post("/api/desktop/chantiers/direct", {
+    requestId: directChantierId,
+    name: "Dépannage circuit court",
+    clientId: client.focusClientId,
+  });
+  expect(retryDirect.chantierId).toBe(directChantierId);
+  const siteSnapshot = await (await page.request.get("/api/desktop/chantiers")).json();
+  expect(
+    siteSnapshot.payload.chantiers.find((site: { id: string }) => site.id === directChantierId),
+  ).toMatchObject({
+    sourceCommercialCaseId: null,
+    clientId: client.focusClientId,
+    plannedInstallDate: null,
+  });
+  expect(siteSnapshot.payload.chantiers).toHaveLength(1);
+  const initialCommercial = await (await page.request.get("/api/desktop/commercial")).json();
+  expect(initialCommercial.payload.cases).toHaveLength(0);
+  const planning = await (await page.request.get("/api/desktop/planning?year=2026")).json();
+  expect(planning.rows).toEqual(
+    expect.arrayContaining([expect.objectContaining({ chantierId: directChantierId })]),
+  );
+  const directUsers = await (await page.request.get("/api/admin/users")).json();
+  const directUserId = directUsers.users.find(
+    (user: { username: string }) => user.username === "audit-admin",
+  ).id;
+  const directHours = await post("/api/desktop/planning/actual-hours", {
+    action: "saveActualHoursRow",
+    chantierId: directChantierId,
+    userId: directUserId,
+    week: "2026-W10",
+    be: 0,
+    workshop: 0,
+    install: 1,
+    expectedRevision: 0,
+  });
+  expect(directHours.editHistory.at(-1).after.install).toBe(1);
+  await page.getByRole("button", { name: "Factures de ce chantier" }).click();
+  await page.getByRole("link", { name: "Nouvelle facture" }).click();
+  const directComposer = page.getByRole("region", { name: "Éditeur de facture sans devis" });
+  await directComposer.getByRole("button", { name: "Ajouter un ouvrage" }).click();
+  await directComposer.getByLabel("Désignation", { exact: true }).fill("Intervention");
+  await directComposer.getByLabel("Prix unitaire HT", { exact: true }).fill("80");
+  await directComposer.getByRole("button", { name: "Enregistrer le brouillon" }).click();
+  await expect(page).toHaveURL(/\/facturation\/[0-9a-f-]{36}$/);
+  const directBilling = await (await page.request.get("/api/desktop/billing")).json();
+  expect(
+    directBilling.payload.drafts.find(
+      (draft: { chantierId: string }) => draft.chantierId === directChantierId,
+    ),
+  ).toMatchObject({ commercialCaseId: null, clientId: client.focusClientId, amountHtCents: 8000 });
+  expect(directBilling.issuedInvoices).toHaveLength(0);
   const affair = await post("/api/desktop/commercial", {
     action: "create",
     name: "Affaire audit",

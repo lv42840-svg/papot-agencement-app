@@ -127,6 +127,7 @@ export const billingSourceSchema = z.object({
 export type BillingSource = z.infer<typeof billingSourceSchema>;
 
 export const billingDraftSchema = billingSourceSchema.extend({
+  commercialCaseId: z.string().uuid().nullable(),
   id: z.string().uuid(),
   requestId: z.string().uuid(),
   directWithoutMarket: z.literal(true).optional(),
@@ -397,7 +398,12 @@ export function preparedHtCents(
     .reduce((sum, draft) => sum + draft.amountHtCents, 0);
 }
 
-export function belongsToBillingSource(draft: BillingDraft, source: BillingSource): boolean {
+type BillingSourceIdentity = Pick<BillingSource, "quoteId" | "chantierId" | "sourceMode">;
+
+export function belongsToBillingSource(
+  draft: BillingDraft,
+  source: BillingSourceIdentity,
+): boolean {
   if (draft.directWithoutMarket) return draft.quoteId === source.quoteId;
   if (source.sourceMode === "CHANTIER") {
     return Boolean(source.chantierId && draft.chantierId === source.chantierId);
@@ -407,7 +413,7 @@ export function belongsToBillingSource(draft: BillingDraft, source: BillingSourc
 
 export function preparedForBillingSource(
   payload: BillingPayload,
-  source: BillingSource,
+  source: BillingSourceIdentity,
   excludingId?: string,
 ): number {
   const total = payload.drafts
@@ -598,7 +604,7 @@ export function createBillingDraft(
 /** A standalone invoice does not create or change a chantier market. */
 export function createDirectBillingDraft(
   context: Pick<
-    BillingSource,
+    BillingDraft,
     "commercialCaseId" | "chantierId" | "clientId" | "clientName" | "affairName"
   >,
   input: { requestId: string; documentLines: BillingDocumentLine[] },

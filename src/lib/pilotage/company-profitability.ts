@@ -67,7 +67,9 @@ export function calculateCompanyProfitability(
   return chantiers
     .filter((site) => site.status !== "CANCELLED")
     .map((site) => {
-      const caseRecord = casesById.get(site.sourceCommercialCaseId) ?? null;
+      const caseRecord = site.sourceCommercialCaseId
+        ? (casesById.get(site.sourceCommercialCaseId) ?? null)
+        : null;
       const hours = actualHoursBySite.get(site.id);
       const labor = laborCostsBySite.get(site.id);
       const projection = calculateChantierProfitability(

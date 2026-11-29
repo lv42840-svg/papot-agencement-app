@@ -19,6 +19,9 @@ export default async function DesktopReadyPage() {
   if (!(await authHasUsers())) redirect("/first-admin");
   const user = await requireUser();
   const canReadPurchases = await hasModuleAccess(user.id, "purchases", "READ");
+  const canCreateChantier =
+    (await hasModuleAccess(user.id, "chantiers", "WRITE")) &&
+    (await hasModuleAccess(user.id, "clients", "READ"));
   const currentWeek = currentDashboardPlanningWeek();
 
   return (
@@ -69,6 +72,11 @@ export default async function DesktopReadyPage() {
             <Link className="secondaryButton" href="/commercial">
               <BriefcaseBusiness size={17} /> Commercial
             </Link>
+            {canCreateChantier ? (
+              <Link className="secondaryButton" href="/chantiers/nouveau">
+                <FolderOpen size={17} /> Créer un chantier
+              </Link>
+            ) : null}
             <Link className="secondaryButton" href="/chantiers">
               <FolderOpen size={17} /> Chantiers
             </Link>

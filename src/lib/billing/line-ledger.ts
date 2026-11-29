@@ -42,7 +42,7 @@ export function allocatedDocumentAmounts(
 
 export function previousBillingLineAmounts(
   payload: BillingPayload,
-  source: BillingSource,
+  source: Pick<BillingSource, "quoteId" | "chantierId" | "sourceMode" | "lines">,
   beforeDraftId?: string,
 ): Map<string, number> {
   const index = beforeDraftId
