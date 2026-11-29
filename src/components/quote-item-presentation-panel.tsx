@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuoteEditorApi } from "./quote-editor-mode";
+
 import { type ChangeEvent, useEffect, useState } from "react";
 import { ImagePlus, Trash2, X } from "lucide-react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -31,6 +33,7 @@ export function QuoteItemPresentationPanel({
   onSaved,
   onClose,
 }: Props) {
+  const quoteApi = useQuoteEditorApi();
   const [uploading, setUploading] = useState(false);
   const [busyPhotoId, setBusyPhotoId] = useState<string | null>(null);
   const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
@@ -49,11 +52,14 @@ export function QuoteItemPresentationPanel({
     try {
       const form = new FormData();
       for (const file of files) form.append("files", file);
-      const response = await fetch(`/api/desktop/quotes/${quoteId}/items/${item.id}/photos`, {
-        method: "POST",
-        headers: quoteRevisionHeaders(quoteUpdatedAt),
-        body: form,
-      });
+      const response = await fetch(
+        quoteApi(`/api/desktop/quotes/${quoteId}/items/${item.id}/photos`),
+        {
+          method: "POST",
+          headers: quoteRevisionHeaders(quoteUpdatedAt),
+          body: form,
+        },
+      );
       const data = (await response.json()) as ApiResponse;
       if (!response.ok || !data.payload) {
         throw new Error(data.error ?? "QUOTE_ITEM_PHOTO_UPLOAD_FAILED");
@@ -79,7 +85,7 @@ export function QuoteItemPresentationPanel({
     setError("");
     try {
       const response = await fetch(
-        `/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photoId}`,
+        quoteApi(`/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photoId}`),
         {
           method: "PATCH",
           headers: {
@@ -105,7 +111,7 @@ export function QuoteItemPresentationPanel({
     setError("");
     try {
       const response = await fetch(
-        `/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photoId}`,
+        quoteApi(`/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photoId}`),
         {
           method: "DELETE",
           headers: quoteRevisionHeaders(quoteUpdatedAt),
@@ -172,7 +178,9 @@ export function QuoteItemPresentationPanel({
                   aria-label={`Voir ${photo.fileName} en grand`}
                 >
                   <img
-                    src={`/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photo.id}`}
+                    src={quoteApi(
+                      `/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${photo.id}`,
+                    )}
                     alt={photo.fileName}
                   />
                 </button>
@@ -228,7 +236,9 @@ export function QuoteItemPresentationPanel({
               </button>
             </div>
             <img
-              src={`/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${previewPhoto.id}`}
+              src={quoteApi(
+                `/api/desktop/quotes/${quoteId}/items/${item.id}/photos/${previewPhoto.id}`,
+              )}
               alt={previewPhoto.fileName}
             />
           </div>

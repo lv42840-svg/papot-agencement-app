@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { DirectInvoiceComposer } from "@/components/direct-invoice-composer";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, FileDown } from "lucide-react";
@@ -15,7 +14,6 @@ import {
 } from "@/lib/billing/preparation-followup";
 import { belongsToBillingSource } from "@/lib/billing/domain";
 import type {
-  BillingDocumentLine,
   BillingDraft,
   BillingPayload,
   BillingSource,
@@ -366,14 +364,32 @@ export function BillingWorkspace({
       "Le marché manuel en doublon a été retiré. Le devis et le chantier sont conservés.",
     );
   }
-  async function saveDirectInvoice(requestId: string, documentLines: BillingDocumentLine[]) {
+  async function openDirectInvoice() {
     if (!activeChantierId || !data?.canWrite || busy) return;
-    const result = await write(
-      { action: "CREATE_DIRECT", chantierId: activeChantierId, documentLines, requestId },
-      "Brouillon enregistré, aucune facture émise.",
-    );
-    const created = result?.drafts.find((draft) => draft.requestId === requestId);
-    if (created) router.push(`/facturation/${encodeURIComponent(created.id)}`);
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/desktop/billing/direct-editor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "open", chantierId: activeChantierId }),
+      });
+      const result = (await response.json()) as { editorId?: string; error?: string };
+      if (!response.ok || !result.editorId)
+        throw new Error(result.error ?? "BILLING_DIRECT_EDITOR_FAILED");
+      router.push("/facturation/directe/" + encodeURIComponent(result.editorId));
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      setError(
+        code === "BILLING_MARKET_WITHOUT_CLIENT"
+          ? "Renseigne le client du chantier."
+          : code === "BILLING_MARKET_SOURCE_CONFLICT"
+            ? "Ce chantier a un marché. Utilise la facture depuis le marché."
+            : "L’éditeur de facture n’a pas pu s’ouvrir. Vérifie tes droits Facturation et Devis.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
   async function addExtra() {
     if (!activeChantierId || !active) return;
@@ -744,12 +760,14 @@ export function BillingWorkspace({
             </div>
           ) : !active ? (
             activeChantierId && (
-              <DirectInvoiceComposer
-                key={activeChantierId}
-                canWrite={data.canWrite}
-                busy={busy}
-                onSave={saveDirectInvoice}
-              />
+              <button
+                type="button"
+                className="primaryButton"
+                disabled={!data.canWrite || busy}
+                onClick={() => void openDirectInvoice()}
+              >
+                Créer une facture directe
+              </button>
             )
           ) : (
             <>

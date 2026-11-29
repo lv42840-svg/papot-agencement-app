@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  requireModuleRequestContext,
-  desktopRequestErrorStatus,
-} from "@/lib/desktop/request-context";
+import { desktopRequestErrorStatus } from "@/lib/desktop/request-context";
 import {
   assertQuoteRevision,
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { quoteEditorRequest } from "@/lib/quotes/editor-request";
 import {
   getQuoteItemPhoto,
   removeQuoteItemPhoto,
@@ -40,11 +37,11 @@ function statusFor(code: string): number {
   return 400;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   try {
     const { quoteId, itemId, photoId } = await context.params;
-    await requireModuleRequestContext("quotes", "READ");
-    const payload = await createQuotesRepository().load();
+    const { repository } = await quoteEditorRequest(request, "READ");
+    const payload = await repository.load();
     const photo = getQuoteItemPhoto(payload, quoteId, itemId, photoId);
     const store = getServerFileStore();
     await store.assertReady();
@@ -66,14 +63,14 @@ export async function GET(_request: Request, context: RouteContext) {
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { quoteId, itemId, photoId } = await context.params;
-    const requestContext = await requireModuleRequestContext("quotes", "WRITE");
+    const { context: requestContext, repository } = await quoteEditorRequest(request, "WRITE");
     const input = visibilitySchema.parse(await request.json());
     const expectedRevision = expectedQuoteRevision(request);
     const actor = {
       userId: requestContext.user.id,
       displayName: requestContext.user.displayName,
     };
-    const mutation = await createQuotesRepository().mutate((payload) => {
+    const mutation = await repository.mutate((payload) => {
       assertQuoteRevision(payload, quoteId, expectedRevision);
       return setQuoteItemPhotoVisibility(
         payload,
@@ -97,8 +94,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 export async function DELETE(request: Request, context: RouteContext) {
   try {
     const { quoteId, itemId, photoId } = await context.params;
-    const requestContext = await requireModuleRequestContext("quotes", "WRITE");
-    const repository = createQuotesRepository();
+    const { context: requestContext, repository } = await quoteEditorRequest(request, "WRITE");
     const expectedRevision = expectedQuoteRevision(request);
     const current = await repository.load();
     assertQuoteRevision(current, quoteId, expectedRevision);

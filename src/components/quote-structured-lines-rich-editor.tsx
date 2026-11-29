@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuoteEditorApi } from "./quote-editor-mode";
+
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { QuoteRichTextEditor } from "@/components/quote-rich-text-editor";
@@ -101,6 +103,7 @@ function itemMatchesKind(item: QuoteItem, kind: RichEditableKind): boolean {
 }
 
 export function QuoteStructuredLinesRichEditor({ quote, canWrite, onSaved, headerActions }: Props) {
+  const quoteApi = useQuoteEditorApi();
   const rootRef = useRef<HTMLDivElement>(null);
   const activeInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const activeHostRef = useRef<HTMLDivElement | null>(null);
@@ -250,7 +253,7 @@ export function QuoteStructuredLinesRichEditor({ quote, canWrite, onSaved, heade
 
     try {
       const response = await fetch(
-        `/api/desktop/quotes/${updatedQuote.id}/items/${target.id}/rich-text`,
+        quoteApi(`/api/desktop/quotes/${updatedQuote.id}/items/${target.id}/rich-text`),
         {
           method: "POST",
           headers: {

@@ -178,6 +178,30 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     }
   });
 
+  it("archive le règlement et la remise de l’éditeur partagé sans les remplacer par la fiche client", () => {
+    const draft = {
+      ...makeDraft(),
+      directWithoutMarket: true as const,
+      directEditorPaymentTerms: "45 jours fin de mois",
+      directEditorDiscountCents: 800,
+    };
+    const record = issueNativeInvoice(
+      { ...empty(), drafts: [draft] },
+      prepare(draft.id, draft.updatedAt),
+      company,
+      client,
+      "Lucien",
+      new Date("2026-11-20T10:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0];
+    expect(client.paymentTerms).toBe("30 jours");
+    expect(record.paymentTerms).toBe("45 jours fin de mois");
+    expect(record.directEditorDiscountCents).toBe(800);
+    expect(record.amountHtCents).toBe(draft.amountHtCents);
+    const pdf = Buffer.from(generateNativeInvoicePdf(record)).toString("latin1");
+    expect(pdf.match(/45 jours fin de mois/g)).toHaveLength(2);
+    expect(pdf).toContain("Remise HT déjà déduite : 8,00 EUR");
+  });
+
   it("reprend les mêmes conditions particulières sur la facture et dans les CGDV", () => {
     const draft = makeDraft();
     const customClient = { ...client, paymentTerms: "45 jours fin de mois" };

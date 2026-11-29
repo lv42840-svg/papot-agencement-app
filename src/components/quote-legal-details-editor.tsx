@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuoteEditorApi } from "./quote-editor-mode";
+
 import { CheckCircle2, Percent, Save, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { quoteHasCompleteWorkSchedule, resolveQuoteLineVatRate } from "@/lib/quotes/legal-details";
@@ -42,6 +44,7 @@ export function QuoteLegalDetailsEditor({
   canWrite: boolean;
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
+  const quoteApi = useQuoteEditorApi();
   const editable = canWrite && quote.status === "DRAFT";
   const lines = useMemo(
     () => quote.model.items.filter((item): item is QuoteLine => item.kind === "LINE"),
@@ -77,7 +80,7 @@ export function QuoteLegalDetailsEditor({
   }, [quote.id]);
 
   async function patch(body: Record<string, unknown>) {
-    const response = await fetch(`/api/desktop/quotes/${quote.id}/legal`, {
+    const response = await fetch(quoteApi(`/api/desktop/quotes/${quote.id}/legal`), {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",

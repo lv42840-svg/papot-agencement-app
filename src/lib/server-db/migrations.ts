@@ -756,6 +756,17 @@ export async function runServerDbMigrations(
     );
 
     await ensureQuotesStorage(client);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS papot_direct_invoice_editors_state (
+        scope TEXT PRIMARY KEY CHECK (scope = 'global'),
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+        payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO papot_direct_invoice_editors_state (scope, payload)
+      VALUES ('global', '{"schemaVersion":1,"quotes":[]}'::jsonb)
+      ON CONFLICT (scope) DO NOTHING
+    `);
     await client.query(
       `
         INSERT INTO papot_schema_migrations (version, name)

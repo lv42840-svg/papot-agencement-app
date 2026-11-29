@@ -1,5 +1,8 @@
 "use client";
 
+import { useContext } from "react";
+import { QuoteEditorMode, useQuoteEditorApi } from "./quote-editor-mode";
+
 import { Check, LockKeyhole, Pencil, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -38,6 +41,8 @@ export function QuoteGeneralInfoEditor({
   canWrite: boolean;
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
+  const quoteApi = useQuoteEditorApi();
+  const invoice = useContext(QuoteEditorMode);
   const editable = canWrite && quote.status === "DRAFT";
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(quote.model.subject);
@@ -73,7 +78,7 @@ export function QuoteGeneralInfoEditor({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(`/api/desktop/quotes/${quote.id}/details`, {
+      const response = await fetch(quoteApi(`/api/desktop/quotes/${quote.id}/details`), {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -100,10 +105,17 @@ export function QuoteGeneralInfoEditor({
   }
 
   return (
-    <section className="panel quoteGeneralInfo" aria-label="Informations générales du devis">
+    <section
+      className="panel quoteGeneralInfo"
+      aria-label={
+        invoice ? "Informations générales de la facture" : "Informations générales du devis"
+      }
+    >
       <div className="quoteGeneralHeader">
         <div>
-          <p className="eyebrow">Informations du devis</p>
+          <p className="eyebrow">
+            {invoice ? "Informations de la facture" : "Informations du devis"}
+          </p>
           <h3>Client, affaire et paramètres</h3>
         </div>
         {editable && !editing ? (
@@ -121,12 +133,14 @@ export function QuoteGeneralInfoEditor({
               <strong>{clientName}</strong>
             </div>
             <div>
-              <span>Affaire</span>
+              <span>{invoice ? "Chantier" : "Affaire"}</span>
               <strong>{affairName}</strong>
             </div>
             <small>
-              <LockKeyhole size={12} aria-hidden="true" /> Le client et l’affaire restent liés au
-              dossier commercial d’origine.
+              <LockKeyhole size={12} aria-hidden="true" />{" "}
+              {invoice
+                ? "Le client est repris du chantier."
+                : "Le client et l’affaire restent liés au dossier commercial d’origine."}
             </small>
           </div>
 
@@ -149,7 +163,7 @@ export function QuoteGeneralInfoEditor({
           </div>
 
           <label className="quoteGeneralField">
-            <span>Date du devis</span>
+            <span>{invoice ? "Date de préparation" : "Date du devis"}</span>
             <input
               type="date"
               value={issueDate}
@@ -198,7 +212,7 @@ export function QuoteGeneralInfoEditor({
             <strong>{clientName}</strong>
           </div>
           <div className="quoteGeneralValue">
-            <span>Affaire</span>
+            <span>{invoice ? "Chantier" : "Affaire"}</span>
             <strong>{affairName}</strong>
           </div>
           <div className="quoteGeneralValue quoteGeneralWide">
@@ -210,7 +224,7 @@ export function QuoteGeneralInfoEditor({
             <strong>{quote.variantName}</strong>
           </div>
           <div className="quoteGeneralValue">
-            <span>Date du devis</span>
+            <span>{invoice ? "Date de préparation" : "Date du devis"}</span>
             <strong>{formatDate(quote.model.issueDate)}</strong>
           </div>
           <div className="quoteGeneralValue">

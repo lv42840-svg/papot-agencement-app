@@ -94,6 +94,7 @@ export const nativeIssuedInvoiceSchema = z.object({
   quoteLabel: z.string().trim().min(1),
   notes: z.string(),
   paymentTerms: z.string().trim().min(1),
+  directEditorDiscountCents: cents.positive().optional(),
   cumulativeProgressPercent: progressPercent.optional(),
   documentLines: z.array(documentLine).min(1),
   taxGroups: z.array(taxGroup).min(1),
@@ -175,7 +176,7 @@ function parisDate(now: Date): string {
   return [parts.year, parts.month, parts.day].join("-");
 }
 
-function assertProfiles(profile: CompanyProfile, client: ClientRecord): void {
+function assertProfiles(profile: CompanyProfile, client: ClientRecord, paymentTerms: string): void {
   if (
     !profile.name.trim() ||
     !profile.legalForm.trim() ||
@@ -195,7 +196,7 @@ function assertProfiles(profile: CompanyProfile, client: ClientRecord): void {
     !client.postalCode.trim() ||
     !client.city.trim() ||
     (client.type !== "PARTICULIER" && !/^\d{14}$/.test(client.siret)) ||
-    !client.paymentTerms.trim()
+    !paymentTerms.trim()
   ) {
     throw new Error("BILLING_NATIVE_BUYER_PROFILE_INCOMPLETE");
   }
@@ -240,7 +241,8 @@ export function issueNativeInvoice(
   if ((draft.type !== "DEPOSIT" && input.serviceOn > issuedOn) || input.dueOn < issuedOn) {
     throw new Error("BILLING_NATIVE_DATES_INVALID");
   }
-  assertProfiles(profile, client);
+  const paymentTerms = draft.directEditorPaymentTerms ?? client.paymentTerms;
+  assertProfiles(profile, client, paymentTerms);
   const useBceRate = input.latePenaltyRatePercent === "BCE_PLUS_10";
   if (useBceRate && client.type !== "ENTREPRISE") {
     throw new Error("BILLING_NATIVE_BCE_RATE_REQUIRES_PRIVATE_B2B");
@@ -340,7 +342,10 @@ export function issueNativeInvoice(
     affairName: draft.affairName,
     quoteLabel: draft.quoteLabel,
     notes: draft.notes,
-    paymentTerms: client.paymentTerms,
+    paymentTerms,
+    ...(draft.directEditorDiscountCents
+      ? { directEditorDiscountCents: draft.directEditorDiscountCents }
+      : {}),
     ...(draft.type === "PROGRESS" && draft.cumulativePercent != null
       ? { cumulativeProgressPercent: draft.cumulativePercent }
       : {}),

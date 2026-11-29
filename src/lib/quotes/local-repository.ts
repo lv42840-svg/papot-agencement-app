@@ -10,14 +10,14 @@ export function loadLocalQuotesPayload(): NativeQuotesPayload {
   return readLocalSnapshot(RESOURCE_KEY, parseNativeQuotesPayload).payload;
 }
 
-export function createLocalQuotesRepository(): QuotesRepository {
+export function createLocalQuotesRepository(resourceKey = RESOURCE_KEY): QuotesRepository {
   return {
     async load() {
-      return loadLocalQuotesPayload();
+      return readLocalSnapshot(resourceKey, parseNativeQuotesPayload).payload;
     },
 
     async mutate(transform) {
-      return mutateLocalSnapshot(RESOURCE_KEY, parseNativeQuotesPayload, async ({ payload }) => {
+      return mutateLocalSnapshot(resourceKey, parseNativeQuotesPayload, async ({ payload }) => {
         const mutation = await transform(structuredClone(payload));
         const result = {
           payload: parseNativeQuotesPayload(mutation.payload),

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { BillingDocumentEditor } from "@/components/billing-document-editor";
+import { QuoteEditorMode } from "./quote-editor-mode";
 import { ArrowLeft } from "lucide-react";
 import { useMemo, useState } from "react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -58,6 +60,8 @@ export function QuoteDirectEditor({
   emailSettings,
   paymentTermOptions,
   contractState,
+  directInvoice = false,
+  preparedDraftId,
 }: {
   initialPayload: NativeQuotesPayload;
   quoteId: string;
@@ -66,10 +70,16 @@ export function QuoteDirectEditor({
   affairName: string;
   recipientEmail: string;
   recipientName: string;
-  emailSettings: QuoteEmailSettings;
+  emailSettings?: QuoteEmailSettings;
+  directInvoice?: boolean;
+  preparedDraftId?: string;
   paymentTermOptions: string[];
   contractState: QuoteContractSelectionState;
 }) {
+  const [reviewId, setReviewId] = useState(preparedDraftId);
+  const canEdit = canWrite && !reviewId;
+  const [preparing, setPreparing] = useState(false);
+  const [prepareError, setPrepareError] = useState("");
   const [payload, setPayload] = useState(initialPayload);
   const [testMarkerError, setTestMarkerError] = useState("");
   const quote = useMemo(
@@ -83,154 +93,218 @@ export function QuoteDirectEditor({
 
   if (!quote || !displayQuote) return null;
 
+  async function prepareInvoice() {
+    if (!quote || preparing || !canWrite) return;
+    setPreparing(true);
+    setPrepareError("");
+    try {
+      const response = await fetch("/api/desktop/billing/direct-editor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...quoteRevisionHeaders(quote.updatedAt) },
+        body: JSON.stringify({ action: "prepare", editorId: quote.id }),
+      });
+      const result = (await response.json()) as { draftId?: string; error?: string };
+      if (!response.ok || !result.draftId)
+        throw new Error(result.error ?? "BILLING_DIRECT_EDITOR_FAILED");
+      setReviewId(result.draftId);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      const messages: Record<string, string> = {
+        BILLING_DOCUMENT_EMPTY: "Ajoute au moins un ouvrage avec un montant positif.",
+        BILLING_QUOTE_PRICING_REVIEW_REQUIRED:
+          "Vérifie le chiffrage et la remise avant de poursuivre.",
+        BILLING_MARKET_SOURCE_CONFLICT:
+          "Ce chantier a maintenant un marché. Utilise la facturation depuis le marché.",
+        QUOTES_VERSION_CONFLICT: "Une modification est en cours. Recharge la page et réessaie.",
+      };
+      setPrepareError(
+        messages[code] ?? "La facture n’a pas pu être préparée. Recharge la page puis réessaie.",
+      );
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   return (
-    <div className="quoteDirectWorkspace">
-      <TestDataMarker
-        isTest={quote.isTest === true}
-        disabled={!canWrite}
-        onToggle={async (next) => {
-          setTestMarkerError("");
-          try {
-            const response = await fetch("/api/desktop/quotes", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...quoteRevisionHeaders(quote.updatedAt),
-              },
-              body: JSON.stringify({ action: "setTestMarker", quoteId: quote.id, isTest: next }),
-            });
-            const body = (await response.json()) as {
-              payload?: NativeQuotesPayload;
-              error?: string;
-            };
-            if (!response.ok || !body.payload) throw new Error(body.error ?? "TEST_MARKER_FAILED");
-            setPayload(body.payload);
-            return true;
-          } catch (error) {
-            setTestMarkerError(error instanceof Error ? error.message : "Marquage impossible.");
-            return false;
-          }
-        }}
-      />
-      {testMarkerError && (
-        <p role="alert" className="testDataMarkerError">
-          {testMarkerError}
-        </p>
-      )}
-      {contractState ? (
-        <div
-          className={`quoteContractState ${
-            contractState === "RETAINED" ? "isRetained" : "isClassed"
-          }`}
-        >
-          <strong>{quoteContractSelectionLabel(contractState)}</strong>
-          <span>
-            {contractState === "RETAINED"
-              ? "Ce devis entre dans le contrat de l’affaire."
-              : "Ce devis reste dans l’historique mais n’entre pas dans le contrat."}
-          </span>
-        </div>
-      ) : null}
-      {contractState === "RETAINED" && quote.status !== "DRAFT" ? (
-        <div className="quoteDirectActions">
-          <Link
-            className="secondaryButton"
-            href={`/facturation?quoteId=${encodeURIComponent(quote.id)}`}
+    <QuoteEditorMode.Provider value={directInvoice}>
+      <div className="quoteDirectWorkspace">
+        {!directInvoice && (
+          <TestDataMarker
+            isTest={quote.isTest === true}
+            disabled={!canWrite}
+            onToggle={async (next) => {
+              setTestMarkerError("");
+              try {
+                const response = await fetch("/api/desktop/quotes", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...quoteRevisionHeaders(quote.updatedAt),
+                  },
+                  body: JSON.stringify({
+                    action: "setTestMarker",
+                    quoteId: quote.id,
+                    isTest: next,
+                  }),
+                });
+                const body = (await response.json()) as {
+                  payload?: NativeQuotesPayload;
+                  error?: string;
+                };
+                if (!response.ok || !body.payload)
+                  throw new Error(body.error ?? "TEST_MARKER_FAILED");
+                setPayload(body.payload);
+                return true;
+              } catch (error) {
+                setTestMarkerError(error instanceof Error ? error.message : "Marquage impossible.");
+                return false;
+              }
+            }}
+          />
+        )}
+        {testMarkerError && (
+          <p role="alert" className="testDataMarkerError">
+            {testMarkerError}
+          </p>
+        )}
+        {contractState ? (
+          <div
+            className={`quoteContractState ${
+              contractState === "RETAINED" ? "isRetained" : "isClassed"
+            }`}
           >
-            Préparer une facture depuis ce devis
-          </Link>
-        </div>
-      ) : null}
-      <QuoteLifecycleActions quote={quote} canWrite={canWrite} />
-      <QuoteSendAction
-        quote={quote}
-        canWrite={canWrite}
-        clientName={clientName}
-        affairName={affairName}
-        recipientEmail={recipientEmail}
-        recipientName={recipientName}
-        emailSettings={emailSettings}
-        onSaved={setPayload}
-      />
-
-      <QuoteGeneralInfoEditor
-        quote={quote}
-        clientName={clientName}
-        affairName={affairName}
-        paymentTermOptions={paymentTermOptions}
-        canWrite={canWrite}
-        onSaved={setPayload}
-      />
-
-      <QuoteLegalDetailsEditor quote={quote} canWrite={canWrite} onSaved={setPayload} />
-
-      <QuoteInternalNotesEditor quote={quote} canWrite={canWrite} onSaved={setPayload} />
-
-      <QuoteStructuredLinesRichEditor
-        quote={displayQuote}
-        canWrite={canWrite}
-        onSaved={setPayload}
-        headerActions={
-          <div className="quoteDirectActions">
-            <Link href="/devis" className="secondaryButton quoteDirectBack">
-              <ArrowLeft size={14} /> Tous les devis
-            </Link>
-            <QuoteComponentCheck quote={quote} />
+            <strong>{quoteContractSelectionLabel(contractState)}</strong>
+            <span>
+              {contractState === "RETAINED"
+                ? "Ce devis entre dans le contrat de l’affaire."
+                : "Ce devis reste dans l’historique mais n’entre pas dans le contrat."}
+            </span>
           </div>
-        }
-      />
+        ) : null}
+        {contractState === "RETAINED" && quote.status !== "DRAFT" ? (
+          <div className="quoteDirectActions">
+            <Link
+              className="secondaryButton"
+              href={`/facturation?quoteId=${encodeURIComponent(quote.id)}`}
+            >
+              Préparer une facture depuis ce devis
+            </Link>
+          </div>
+        ) : null}
+        {directInvoice && reviewId && <BillingDocumentEditor draftId={reviewId} />}
+        {directInvoice && !reviewId ? (
+          <div className="quoteDirectActions">
+            <h2>Facture directe</h2>
+            <button
+              type="button"
+              className="primaryButton"
+              onClick={() => void prepareInvoice()}
+              disabled={!canWrite || preparing}
+            >
+              {preparing ? "Préparation…" : "Envoyer la facture"}
+            </button>
+            {prepareError && <p role="alert">{prepareError}</p>}
+          </div>
+        ) : !directInvoice ? (
+          <>
+            <QuoteLifecycleActions quote={quote} canWrite={canEdit} />
+            {emailSettings && (
+              <QuoteSendAction
+                quote={quote}
+                canWrite={canEdit}
+                clientName={clientName}
+                affairName={affairName}
+                recipientEmail={recipientEmail}
+                recipientName={recipientName}
+                emailSettings={emailSettings}
+                onSaved={setPayload}
+              />
+            )}
+          </>
+        ) : null}
 
-      <QuoteRichTextLayer quote={displayQuote} />
+        <QuoteGeneralInfoEditor
+          quote={quote}
+          clientName={clientName}
+          affairName={affairName}
+          paymentTermOptions={paymentTermOptions}
+          canWrite={canEdit}
+          onSaved={setPayload}
+        />
 
-      <QuotePricingAdjustmentsEditor quote={quote} canWrite={canWrite} onSaved={setPayload} />
+        <QuoteLegalDetailsEditor quote={quote} canWrite={canEdit} onSaved={setPayload} />
 
-      <div className="quoteDirectSummarySpacer" aria-hidden="true" />
-      <QuoteFixedSummary quote={quote} />
+        <QuoteInternalNotesEditor quote={quote} canWrite={canEdit} onSaved={setPayload} />
 
-      <style jsx>{`
-        .quoteDirectWorkspace {
-          display: grid;
-          gap: 14px;
-        }
-        .quoteContractState {
-          padding: 9px 11px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          border: 1px solid #ddd8e4;
-          border-radius: 9px;
-          background: #f7f5f8;
-          color: #6f6875;
-          font-size: 11px;
-        }
-        .quoteContractState.isRetained {
-          border-color: #cfe6d8;
-          background: #edf8f1;
-          color: #347850;
-        }
-        .quoteContractState strong {
-          flex: 0 0 auto;
-        }
-        .quoteContractState span {
-          color: inherit;
-        }
-        .quoteDirectActions {
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .quoteDirectActions :global(.quoteDirectBack) {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          text-decoration: none;
-        }
-        .quoteDirectSummarySpacer {
-          height: 78px;
-        }
-      `}</style>
-    </div>
+        <QuoteStructuredLinesRichEditor
+          quote={displayQuote}
+          canWrite={canEdit}
+          onSaved={setPayload}
+          headerActions={
+            <div className="quoteDirectActions">
+              <Link
+                href={directInvoice ? "/facturation" : "/devis"}
+                className="secondaryButton quoteDirectBack"
+              >
+                <ArrowLeft size={14} /> {directInvoice ? "Toutes les factures" : "Tous les devis"}
+              </Link>
+              <QuoteComponentCheck quote={quote} />
+            </div>
+          }
+        />
+
+        <QuoteRichTextLayer quote={displayQuote} />
+
+        <QuotePricingAdjustmentsEditor quote={quote} canWrite={canEdit} onSaved={setPayload} />
+
+        <div className="quoteDirectSummarySpacer" aria-hidden="true" />
+        <QuoteFixedSummary quote={quote} />
+
+        <style jsx>{`
+          .quoteDirectWorkspace {
+            display: grid;
+            gap: 14px;
+          }
+          .quoteContractState {
+            padding: 9px 11px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid #ddd8e4;
+            border-radius: 9px;
+            background: #f7f5f8;
+            color: #6f6875;
+            font-size: 11px;
+          }
+          .quoteContractState.isRetained {
+            border-color: #cfe6d8;
+            background: #edf8f1;
+            color: #347850;
+          }
+          .quoteContractState strong {
+            flex: 0 0 auto;
+          }
+          .quoteContractState span {
+            color: inherit;
+          }
+          .quoteDirectActions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            flex-wrap: wrap;
+          }
+          .quoteDirectActions :global(.quoteDirectBack) {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            text-decoration: none;
+          }
+          .quoteDirectSummarySpacer {
+            height: 78px;
+          }
+        `}</style>
+      </div>
+    </QuoteEditorMode.Provider>
   );
 }

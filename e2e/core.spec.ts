@@ -89,18 +89,58 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   expect(directHours.editHistory.at(-1).after.install).toBe(1);
   await page.getByRole("button", { name: "Factures de ce chantier" }).click();
   await page.getByRole("link", { name: "Nouvelle facture" }).click();
-  const directComposer = page.getByRole("region", { name: "Éditeur de facture sans devis" });
-  await directComposer.getByRole("button", { name: "Ajouter un ouvrage" }).click();
-  await directComposer.getByLabel("Désignation", { exact: true }).fill("Intervention");
-  await directComposer.getByLabel("Prix unitaire HT", { exact: true }).fill("80");
-  await directComposer.getByRole("button", { name: "Enregistrer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/facturation\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Créer une facture directe", exact: true }).click();
+  await expect(page).toHaveURL(/\/facturation\/directe\/[0-9a-f-]{36}$/);
+  const directEditorId = page.url().split("/").at(-1);
+  const info = page.getByRole("region", { name: "Informations générales de la facture" });
+  await info.getByRole("button", { name: "Modifier", exact: true }).click();
+  await info.getByLabel("Conditions de règlement").selectOption("45 jours fin de mois");
+  await info.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(info).toContainText("45 jours fin de mois");
+  await page.getByRole("button", { name: "Ouvrage", exact: true }).click();
+  const ouvrage = page.locator("form.quoteOuvrageEditing");
+  await ouvrage.getByRole("textbox", { name: "Désignation de l’ouvrage" }).fill("Intervention");
+  await ouvrage
+    .getByRole("button", { name: "Ajouter un composant depuis la Bibliothèque" })
+    .click();
+  await ouvrage.getByPlaceholder("Rechercher un composant…").fill("Heure pose");
+  await ouvrage.getByRole("button", { name: /Heure pose/ }).click();
+  await ouvrage.getByLabel("Prix unitaire HT ouvrage").fill("80");
+  await ouvrage.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(ouvrage).toHaveCount(0);
+  await page.getByLabel("Valeur de la remise client").fill("10");
+  await page.getByRole("button", { name: "Appliquer", exact: true }).click();
+  await expect(page.getByText(/−8,00/).first()).toBeVisible();
+  const quotesBeforeInvoice = await (await page.request.get("/api/desktop/quotes")).json();
+  expect(quotesBeforeInvoice.payload.quotes).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: directEditorId })]),
+  );
+  await page.reload();
+  await expect(info).toContainText("45 jours fin de mois");
+  await page.getByRole("button", { name: "Envoyer la facture", exact: true }).click();
+  await expect(page).toHaveURL(/\/facturation\/directe\/[0-9a-f-]{36}$/);
+  await expect(
+    page.getByRole("button", { name: "Valider en interne et verrouiller" }),
+  ).toBeEnabled();
   const directBilling = await (await page.request.get("/api/desktop/billing")).json();
   expect(
     directBilling.payload.drafts.find(
       (draft: { chantierId: string }) => draft.chantierId === directChantierId,
     ),
-  ).toMatchObject({ commercialCaseId: null, clientId: client.focusClientId, amountHtCents: 8000 });
+  ).toMatchObject({
+    commercialCaseId: null,
+    clientId: client.focusClientId,
+    amountHtCents: 7200,
+    directEditorPaymentTerms: "45 jours fin de mois",
+    directEditorDiscountCents: 800,
+    documentLines: [
+      expect.objectContaining({
+        description: "Intervention",
+        unitPriceCents: 7200,
+        workElements: undefined,
+      }),
+    ],
+  });
   expect(directBilling.issuedInvoices).toHaveLength(0);
   const affair = await post("/api/desktop/commercial", {
     action: "create",

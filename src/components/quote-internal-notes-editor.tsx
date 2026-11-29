@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuoteEditorApi } from "./quote-editor-mode";
+
 import { LockKeyhole, Save } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -28,6 +30,7 @@ export function QuoteInternalNotesEditor({
   canWrite: boolean;
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
+  const quoteApi = useQuoteEditorApi();
   const editable = canWrite && quote.status === "DRAFT";
   const [notes, setNotes] = useState(quote.internalNotes);
   const [saving, setSaving] = useState(false);
@@ -41,7 +44,7 @@ export function QuoteInternalNotesEditor({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(`/api/desktop/quotes/${quote.id}/notes`, {
+      const response = await fetch(quoteApi(`/api/desktop/quotes/${quote.id}/notes`), {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",

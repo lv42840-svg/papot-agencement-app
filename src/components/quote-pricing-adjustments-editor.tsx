@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuoteEditorApi } from "./quote-editor-mode";
+
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -89,10 +91,11 @@ function pricingWarningLabel(code: string): string {
 }
 
 async function postPricing(
+  quoteApi: (url: string) => string,
   body: Record<string, unknown>,
   updatedAt: string,
 ): Promise<NativeQuotesPayload> {
-  const response = await fetch("/api/desktop/quotes/pricing", {
+  const response = await fetch(quoteApi("/api/desktop/quotes/pricing"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -116,8 +119,10 @@ export function QuotePricingAdjustmentsEditor({
   canWrite: boolean;
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
+  const quoteApi = useQuoteEditorApi();
   const editable = canWrite && quote.status === "DRAFT";
-  const postPricingForQuote = (body: Record<string, unknown>) => postPricing(body, quote.updatedAt);
+  const postPricingForQuote = (body: Record<string, unknown>) =>
+    postPricing(quoteApi, body, quote.updatedAt);
   const [kind, setKind] = useState<"PERCENTAGE" | "POSE_HOURS" | "HOTEL">("PERCENTAGE");
   const [label, setLabel] = useState("Commission architecte");
   const [value, setValue] = useState("5");
