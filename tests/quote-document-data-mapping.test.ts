@@ -179,7 +179,7 @@ describe("quote document data mapping", () => {
       devis_numero: "D-2026-0042",
       client_raison_sociale: "CLIENT TEST",
       client_pays: "",
-      affaire_nom: "Accueil siège social",
+      affaire_nom: "Accueil siège social · Agencement accueil",
       chantier_ville: "Lyon",
       conditions_paiement: "45 jours fin de mois",
       methodes_paiement: "Virement",

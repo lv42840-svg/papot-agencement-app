@@ -1,6 +1,10 @@
 import { calculateInvoiceDocumentTotals, lineHtCents } from "./document-lines";
 import { billingDraftSchema, updateBillingDocument } from "./domain";
-import { allocatedDocumentAmounts, reconcileDocumentLineProgress } from "./line-ledger";
+import {
+  allocatedBillingLineId,
+  allocatedDocumentAmounts,
+  reconcileDocumentLineProgress,
+} from "./line-ledger";
 import type { BillingDocumentLine, BillingVisaLineDecision } from "./domain";
 import { billingVisaRequirementSchema, billingVisaVersionSchema } from "./domain";
 import type { BillingPayload, BillingVisaMethod } from "./domain";
@@ -67,6 +71,14 @@ export function presentBillingVisa(
   )
     throw new Error("BILLING_APPROVAL_TOTALS_MISMATCH");
 
+  const progressByAllocation = new Map(draft.lineProgress?.map((row) => [row.lineId, row.percent]));
+  const linePercentages =
+    draft.type === "PROGRESS" && draft.cumulativePercent == null
+      ? lines.flatMap((line) => {
+          const percent = progressByAllocation.get(allocatedBillingLineId(line) ?? "");
+          return percent === undefined ? [] : [[line.id, percent] as const];
+        })
+      : [];
   const version = billingVisaVersionSchema.parse({
     id: globalThis.crypto.randomUUID(),
     draftId: draft.id,
@@ -77,6 +89,12 @@ export function presentBillingVisa(
     documentLabel: draft.label,
     documentNotes: draft.notes,
     documentLines: lines.map((line) => ({ ...line })),
+    ...(draft.type === "PROGRESS" && draft.cumulativePercent != null
+      ? { cumulativeProgressPercent: draft.cumulativePercent }
+      : {}),
+    ...(linePercentages.length
+      ? { cumulativeProgressByDocumentLine: Object.fromEntries(linePercentages) }
+      : {}),
     amountHtCents: draft.amountHtCents,
     vatCents: draft.vatCents,
     totalTtcCents: draft.totalTtcCents,

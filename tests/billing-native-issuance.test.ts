@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   approveBillingDraft,
@@ -40,6 +42,10 @@ const company = {
   capital: "10 000 EUR",
   iban: "FR7612345678901234567890123",
   bic: "ABCDEFGH",
+  phone: "04 00 00 00 00",
+  email: "papot@example.test",
+  bankName: "Banque de test",
+  paymentMethods: "Virement bancaire",
 };
 const client = {
   id: source.clientId,
@@ -123,6 +129,157 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     expect(pdf).toContain("Client test SAS");
     expect(pdf).toContain("1200,00 EUR");
     expect(pdf).not.toContain("PROVISOIRE - NON FACTURE");
+    expect(pdf).toContain("/Logo Do");
+    expect(pdf).toContain("NET À PAYER");
+    expect(pdf).toContain(record.seller.iban);
+    expect(pdf).toContain("Virement bancaire");
+    expect(pdf).toContain("Échéance au : 20/12/2026");
+    expect(pdf).not.toContain("Télécharger");
+    expect(pdf).not.toContain("Partager");
+    expect(pdf).toContain("CONDITIONS GÉNÉRALES DE VENTE");
+    expect(pdf).toContain("Clause de réserve de propriété");
+    expect(pdf).toContain("Page 2/2");
+
+    const rowCount = 85;
+    const many = {
+      ...record,
+      amountHtCents: record.amountHtCents * rowCount,
+      vatCents: record.vatCents * rowCount,
+      totalTtcCents: record.totalTtcCents * rowCount,
+      taxGroups: record.taxGroups.map((entry) => ({
+        ...entry,
+        baseHtCents: entry.baseHtCents * rowCount,
+        vatCents: entry.vatCents * rowCount,
+      })),
+      documentLines: Array.from({ length: rowCount }, (_, index) => ({
+        ...record.documentLines[0],
+        id: crypto.randomUUID(),
+        description: "Ouvrage de test " + (index + 1) + "\nDésignation multiligne.",
+      })),
+    };
+    const longPdf = generateNativeInvoicePdf(many, { testOnly: true });
+    const longText = Buffer.from(longPdf).toString("latin1");
+    expect(longText).toContain("Ouvrage de test 85");
+    expect(longText.match(/DÉSIGNATION/g)!.length).toBeGreaterThan(1);
+    expect(longText.match(/SPECIMEN - TEST - NON VALABLE/g)!.length).toBeGreaterThan(1);
+    const retained = Buffer.from(
+      generateNativeInvoicePdf({ ...record, retentionTtcCents: 6_000 }),
+    ).toString("latin1");
+    expect(retained).toContain("Retenue de garantie TTC");
+    expect(retained).toContain("1140,00 EUR");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "facture-papot-apercu.pdf"),
+        generateNativeInvoicePdf(record, { testOnly: true }),
+      );
+      writeFileSync(join(dir, "facture-papot-multipage.pdf"), longPdf);
+    }
+  });
+
+  it("reprend les mêmes conditions particulières sur la facture et dans les CGDV", () => {
+    const draft = makeDraft();
+    const customClient = { ...client, paymentTerms: "45 jours fin de mois" };
+    const input = {
+      ...prepare(draft.id, draft.updatedAt),
+      dueOn: "2027-01-31",
+      latePenaltyRatePercent: 12.5,
+    };
+    const record = issueNativeInvoice(
+      { ...empty(), drafts: [draft] },
+      input,
+      company,
+      customClient,
+      "Lucien",
+      new Date("2026-11-20T10:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0];
+    const render = (collectionFeeCents: number) =>
+      Buffer.from(generateNativeInvoicePdf({ ...record, collectionFeeCents })).toString("latin1");
+    const actual = render(4000);
+    const annex = actual.split("CONDITIONS GÉNÉRALES DE VENTE")[1]!;
+    const front = actual.split("CONDITIONS GÉNÉRALES DE VENTE")[0]!;
+    for (const text of [
+      "45 jours fin de mois",
+      "Échéance au : 31/01/2027",
+      "taux annuel 12,5 %",
+      "Indemnité forfaitaire de recouvrement : 40,00 EUR",
+    ]) {
+      expect(front).toContain(text);
+      expect(annex).toContain(text);
+    }
+    expect(annex).not.toContain("1,5 fois le taux");
+    expect(annex).not.toContain("sous 30 jours après leur réception");
+    expect(render(0)).not.toContain("Indemnité forfaitaire de recouvrement");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "facture-papot-cgdv-alignees.pdf"),
+        generateNativeInvoicePdf(record, { testOnly: true }),
+      );
+    }
+  });
+
+  it("fige l'avancement cumulé d'une situation et affiche le montant propre à la période", () => {
+    const lineId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const market = {
+      ...source,
+      lines: [{ lineId, description: "Claustra test", amountHtCents: 100000, vatRatePercent: 20 }],
+    };
+    let payload = empty();
+    function issueProgress(
+      progress:
+        | { cumulativePercent: number }
+        | { linePercentages: { lineId: string; percent: number }[] },
+    ) {
+      const draft = createBillingDraft(
+        payload,
+        market,
+        { requestId: crypto.randomUUID(), type: "PROGRESS", ...progress },
+        "Nadia",
+        new Date("2026-11-19T09:00:00Z"),
+      );
+      const drafts = [...payload.drafts, draft];
+      const approved = approveBillingDraft(
+        { ...payload, drafts },
+        draft.id,
+        draft.updatedAt,
+        "Nadia",
+        new Date("2026-11-19T10:00:00Z"),
+      );
+      payload = issueNativeInvoice(
+        { ...payload, drafts: [...payload.drafts, approved] },
+        prepare(approved.id, approved.updatedAt),
+        company,
+        client,
+        "Nadia",
+        new Date("2026-11-20T12:00:00Z"),
+      );
+      return payload.nativeInvoiceLedger!.invoices.at(-1)!;
+    }
+    const first = issueProgress({ cumulativePercent: 25 });
+    expect(first.cumulativeProgressPercent).toBe(25);
+    expect(first.amountHtCents).toBe(25000);
+    const second = issueProgress({ linePercentages: [{ lineId, percent: 70 }] });
+    expect(second.cumulativeProgressPercent).toBeUndefined();
+    expect(
+      second.documentLines.find((line) => line.origin === "QUOTE")?.cumulativeProgressPercent,
+    ).toBe(70);
+    expect(second.amountHtCents).toBe(45000);
+    const pdf = Buffer.from(generateNativeInvoicePdf(second)).toString("latin1");
+    expect(pdf).toContain("Avancement cumulé : 70 %");
+    expect(pdf).toContain("Situation du jour HT");
+    expect(pdf).toContain("CONDITIONS GÉNÉRALES DE VENTE");
+    expect(pdf).toContain("450,00 EUR");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "situation-papot-apercu.pdf"),
+        generateNativeInvoicePdf(second, { testOnly: true }),
+      );
+    }
   });
 
   it("n’expose les éléments internes ni dans le registre officiel ni dans le PDF", () => {

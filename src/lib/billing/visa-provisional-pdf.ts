@@ -87,6 +87,15 @@ export function generateBillingVisaProvisionalPdf(
     text(`Intitule : ${visa.documentLabel}`.slice(0, 92), 38, 158, 9);
     text(`Destinataire : ${visa.submittedTo}`.slice(0, 92), 38, 174, 9);
     text(`Presentation du ${new Date(visa.submittedAt).toLocaleDateString("fr-FR")}`, 38, 190, 9);
+    if (visa.cumulativeProgressPercent !== undefined) {
+      text(
+        `Avancement cumulé global : ${quantity(visa.cumulativeProgressPercent)} %`,
+        301,
+        190,
+        9,
+        true,
+      );
+    }
     line(203);
     raw("0.29 0.21 0.43 rg");
     text("Designation", 41, 222, 9, true);
@@ -111,6 +120,9 @@ export function generateBillingVisaProvisionalPdf(
     const title = item.origin === "TITLE";
     const indent = title && item.headingLevel === "SUBSECTION" ? 14 : 0;
     const descriptionLines = wrapWords(item.description, title ? 44 : 31);
+    const cumulative = visa.cumulativeProgressByDocumentLine?.[item.id];
+    if (!title && cumulative !== undefined)
+      descriptionLines.push(`Avancement cumulé : ${quantity(cumulative)} %`);
     const lineHeight = title ? 13 : 12;
 
     // A single 4,000-character line may span multiple A4 pages.

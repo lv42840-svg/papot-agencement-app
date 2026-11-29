@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { calculateInvoiceDocumentTotals } from "./document-lines";
+import { allocatedBillingLineId } from "./line-ledger";
 import type { BillingDraft, BillingPayload } from "./domain";
 import { clientDisplayName, type ClientRecord } from "../clients/domain";
 import type { CompanyProfile } from "../company-profile/domain";
@@ -11,6 +12,7 @@ const dateSchema = z
     const date = new Date(text + "T00:00:00Z");
     return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === text;
   }, "BILLING_NATIVE_DATE_INVALID");
+const progressPercent = z.number().finite().min(0).max(100);
 const cents = z.number().int().nonnegative().safe();
 const taxGroup = z.object({
   ratePercent: z.number().finite().min(0).max(100),
@@ -28,6 +30,7 @@ const documentLine = z.object({
   unit: z.string().trim().max(40),
   unitPriceCents: cents,
   vatRatePercent: z.number().finite().min(0).max(100),
+  cumulativeProgressPercent: progressPercent.optional(),
 });
 const seller = z.object({
   name: z.string().trim().min(1),
@@ -41,6 +44,13 @@ const seller = z.object({
   vatNumber: z.string().trim().min(1),
   iban: z.string(),
   bic: z.string(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  ape: z.string().optional(),
+  bankName: z.string().optional(),
+  bankAccountHolder: z.string().optional(),
+  paymentMethods: z.string().optional(),
+  chequePayee: z.string().optional(),
   insurerName: z.string(),
   insurerAddress: z.string(),
   insuranceCoverage: z.string(),
@@ -82,6 +92,7 @@ export const nativeIssuedInvoiceSchema = z.object({
   quoteLabel: z.string().trim().min(1),
   notes: z.string(),
   paymentTerms: z.string().trim().min(1),
+  cumulativeProgressPercent: progressPercent.optional(),
   documentLines: z.array(documentLine).min(1),
   taxGroups: z.array(taxGroup).min(1),
   amountHtCents: cents.positive(),
@@ -253,6 +264,11 @@ export function issueNativeInvoice(
   if (payload.financialLedger?.invoices.some((item) => item.number === number)) {
     throw new Error("BILLING_NATIVE_NUMBER_ALREADY_USED");
   }
+  const progressByLine = new Map(
+    draft.type === "PROGRESS"
+      ? draft.lineProgress?.map((entry) => [entry.lineId, entry.percent])
+      : [],
+  );
   const record = nativeIssuedInvoiceSchema.parse({
     id: globalThis.crypto.randomUUID(),
     requestId: input.requestId,
@@ -283,6 +299,13 @@ export function issueNativeInvoice(
       vatNumber: profile.vatNumber,
       iban: profile.iban,
       bic: profile.bic,
+      phone: profile.phone,
+      email: profile.email,
+      ape: profile.ape,
+      bankName: profile.bankName,
+      bankAccountHolder: profile.bankAccountHolder,
+      paymentMethods: profile.paymentMethods,
+      chequePayee: profile.chequePayee,
       insurerName: profile.insurerName,
       insurerAddress: profile.insurerAddress,
       insuranceCoverage: profile.insuranceCoverage,
@@ -303,18 +326,25 @@ export function issueNativeInvoice(
     quoteLabel: draft.quoteLabel,
     notes: draft.notes,
     paymentTerms: client.paymentTerms,
-    documentLines: draft.documentLines.map((line) => ({
-      id: line.id,
-      origin: line.origin,
-      ...(line.headingLevel ? { headingLevel: line.headingLevel } : {}),
-      sourceLineId: line.sourceLineId,
-      ...(line.allocationLineId !== undefined ? { allocationLineId: line.allocationLineId } : {}),
-      description: line.description,
-      quantity: line.quantity,
-      unit: line.unit,
-      unitPriceCents: line.unitPriceCents,
-      vatRatePercent: line.vatRatePercent,
-    })),
+    ...(draft.type === "PROGRESS" && draft.cumulativePercent != null
+      ? { cumulativeProgressPercent: draft.cumulativePercent }
+      : {}),
+    documentLines: draft.documentLines.map((line) => {
+      const percent = progressByLine.get(allocatedBillingLineId(line) ?? "");
+      return {
+        id: line.id,
+        origin: line.origin,
+        ...(line.headingLevel ? { headingLevel: line.headingLevel } : {}),
+        sourceLineId: line.sourceLineId,
+        ...(line.allocationLineId !== undefined ? { allocationLineId: line.allocationLineId } : {}),
+        description: line.description,
+        quantity: line.quantity,
+        unit: line.unit,
+        unitPriceCents: line.unitPriceCents,
+        vatRatePercent: line.vatRatePercent,
+        ...(percent !== undefined ? { cumulativeProgressPercent: percent } : {}),
+      };
+    }),
     taxGroups: draft.taxGroups.map((t) => ({ ...t })),
     amountHtCents: draft.amountHtCents,
     vatCents: draft.vatCents,
