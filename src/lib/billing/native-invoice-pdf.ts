@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { lineHtCents } from "./document-lines";
 import { invoiceSalesTerms } from "./invoice-sales-terms";
 import type { NativeIssuedInvoice } from "./native-issuance";
+import { privateB2BLatePenaltyFormula } from "./private-b2b-payment";
 
 /** Legal PDF rendered only from the immutable numbered snapshot, never from draft data. */
 const PAGE_HEIGHT = 842;
@@ -291,7 +292,13 @@ export function generateNativeInvoicePdf(
     ...(invoice.seller.paymentMethods
       ? ["Modes de paiement : " + invoice.seller.paymentMethods]
       : []),
-    "Pénalités de retard : taux annuel " + formatPercent(invoice.latePenaltyRatePercent) + ".",
+    invoice.latePenaltyBasis === "BCE_PLUS_10"
+      ? "Pénalités de retard : " +
+        privateB2BLatePenaltyFormula +
+        " (taux à l’émission : " +
+        invoice.latePenaltyRatePercent.toFixed(2).replace(".", ",") +
+        " %)."
+      : "Pénalités de retard : taux annuel " + formatPercent(invoice.latePenaltyRatePercent) + ".",
     ...(invoice.collectionFeeCents > 0
       ? ["Indemnité forfaitaire de recouvrement : " + money(invoice.collectionFeeCents)]
       : []),

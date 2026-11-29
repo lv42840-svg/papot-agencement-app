@@ -16,6 +16,7 @@ import {
   renderQuoteWordV2CustomerDiscount,
   renderQuoteWordV2Layout,
   renderQuoteWordV2Options,
+  renderQuoteWordV2PaymentTerms,
   renderQuoteWordV2Scalars,
 } from "./word-v2-renderer";
 import {
@@ -130,6 +131,7 @@ function renderQuoteWordV2Core(
   assertQuoteWordV2TemplateContract(template);
 
   let rendered = renderQuoteWordV2Layout(template);
+  rendered = renderQuoteWordV2PaymentTerms(rendered, document);
   rendered = renderQuoteWordV2CustomerDiscount(rendered, document);
   rendered = renderQuoteWordV2Scalars(rendered, buildQuoteWordV2ScalarData(document));
   rendered = renderQuoteWordV2Body(rendered, document);

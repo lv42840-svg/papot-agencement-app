@@ -1,3 +1,4 @@
+import { makeQuoteWordV2TestDocument } from "./fixtures/quote-word-v2-document";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { readZipArchive } from "../src/lib/documents/zip-archive";
@@ -22,30 +23,9 @@ function makeDocument(): QuoteDocumentData {
       workDuration: "3 semaines",
       workEndDate: "2026-11-20",
     },
-    company: {
-      name: "PAPOT AGENCEMENT",
-      addressLine1: "196 chemin de la Petite Beluze",
-      postalCode: "42153",
-      city: "Riorges",
-      legalForm: "SAS",
-      capital: "2 000 €",
-      siret: "10815969000016",
-      rcs: "108 159 690 RCS Roanne",
-      ape: "4332A",
-      vatNumber: "FR17108159690",
-      phone: "04 77 71 35 56",
-      email: "contact@papot.eu",
-      insurerName: "AXA",
-      insurerAddress: "Roanne",
-      insuranceCoverage: "France métropolitaine",
-      bankName: "Banque test",
-      bankAccountHolder: "PAPOT AGENCEMENT",
-      iban: "FR7612345678901234567890123",
-      bic: "TESTFRPP",
-      paymentMethods: "Virement",
-      chequePayee: "PAPOT AGENCEMENT",
-    },
+    company: makeQuoteWordV2TestDocument().company,
     client: {
+      type: "ENTREPRISE",
       id: "22222222-2222-4222-8222-222222222222",
       displayName: "CLIENT TEST",
       contactName: "Alice Martin",

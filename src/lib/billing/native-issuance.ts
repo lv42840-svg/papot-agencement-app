@@ -4,6 +4,7 @@ import { allocatedBillingLineId } from "./line-ledger";
 import type { BillingDraft, BillingPayload } from "./domain";
 import { clientDisplayName, type ClientRecord } from "../clients/domain";
 import type { CompanyProfile } from "../company-profile/domain";
+import { privateB2BCollectionFeeCents, privateB2BStandardPenaltyRate } from "./private-b2b-payment";
 
 const dateSchema = z
   .string()
@@ -83,6 +84,7 @@ export const nativeIssuedInvoiceSchema = z.object({
   vatOnDebits: z.boolean(),
   buyerPurchaseOrderNumber: z.string().trim().max(160),
   latePenaltyRatePercent: z.number().finite().positive().max(100),
+  latePenaltyBasis: z.literal("BCE_PLUS_10").optional(),
   collectionFeeCents: cents,
   seller,
   buyer,
@@ -152,7 +154,10 @@ export const issueNativeInvoiceInputSchema = z.object({
   operationCategory: z.enum(["SERVICE", "GOODS", "MIXED"]),
   vatOnDebits: z.boolean(),
   buyerPurchaseOrderNumber: z.string().trim().max(160),
-  latePenaltyRatePercent: z.number().finite().positive().max(100),
+  latePenaltyRatePercent: z.union([
+    z.number().finite().positive().max(100),
+    z.literal("BCE_PLUS_10"),
+  ]),
 });
 export type IssueNativeInvoiceInput = z.infer<typeof issueNativeInvoiceInputSchema>;
 
@@ -236,6 +241,15 @@ export function issueNativeInvoice(
     throw new Error("BILLING_NATIVE_DATES_INVALID");
   }
   assertProfiles(profile, client);
+  const useBceRate = input.latePenaltyRatePercent === "BCE_PLUS_10";
+  if (useBceRate && client.type !== "ENTREPRISE") {
+    throw new Error("BILLING_NATIVE_BCE_RATE_REQUIRES_PRIVATE_B2B");
+  }
+  const penaltyRate =
+    input.latePenaltyRatePercent === "BCE_PLUS_10"
+      ? privateB2BStandardPenaltyRate(issuedOn)
+      : input.latePenaltyRatePercent;
+  if (penaltyRate === undefined) throw new Error("BILLING_NATIVE_BCE_RATE_NOT_AVAILABLE");
   if (!draft.documentLines?.length) throw new Error("BILLING_DOCUMENT_EDIT_REQUIRED");
   const totals = calculateInvoiceDocumentTotals(draft.documentLines);
   if (
@@ -285,8 +299,9 @@ export function issueNativeInvoice(
     operationCategory: input.operationCategory,
     vatOnDebits: input.vatOnDebits,
     buyerPurchaseOrderNumber: input.buyerPurchaseOrderNumber,
-    latePenaltyRatePercent: input.latePenaltyRatePercent,
-    collectionFeeCents: client.type === "PARTICULIER" ? 0 : 4000,
+    latePenaltyRatePercent: penaltyRate,
+    ...(useBceRate ? { latePenaltyBasis: "BCE_PLUS_10" } : {}),
+    collectionFeeCents: client.type === "PARTICULIER" ? 0 : privateB2BCollectionFeeCents,
     seller: {
       name: profile.name,
       legalForm: profile.legalForm,

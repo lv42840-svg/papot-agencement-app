@@ -64,6 +64,7 @@ function makeDocument(): QuoteDocumentData {
       chequePayee: "SOCIETE TEST",
     },
     client: {
+      type: "ENTREPRISE",
       id: "22222222-2222-4222-8222-222222222222",
       displayName: "CLIENT TEST",
       contactName: "Alice Martin",
@@ -229,6 +230,37 @@ describe("quote Word V2 filled DOCX", () => {
     expect(xml).toContain("PAGE");
     expect(xml).toContain("NUMPAGES");
   });
+
+  it.each(["30 jours", "45 jours fin de mois"])(
+    "conserve le délai %s et actualise seulement les CGDV entreprise",
+    (terms) => {
+      const document = makeDocument();
+      document.client.country = ""; // the normal repository path has no country field
+      document.quote.paymentTerms = terms;
+      const rendered = renderQuoteWordV2FilledDocx(readFileSync(templatePath), document);
+      const text = xmlText(allWordXml(rendered));
+      expect(text).toContain(terms);
+      expect(text).toContain("conditions de règlement convenues au devis");
+      expect(text).toContain("majoré de 10 points");
+      expect(text).toContain("40 € pour frais de recouvrement");
+      expect(text).not.toContain("1,5 fois le taux");
+      expect(text).not.toContain("sous 30 jours après leur réception");
+    },
+  );
+
+  it.each(["PARTICULIER", "COLLECTIVITE", "AUTRE"] as const)(
+    "n'applique pas la nouvelle règle B2B au profil %s",
+    (type) => {
+      const document = makeDocument();
+      document.client.type = type;
+      document.quote.paymentTerms = "À réception";
+      const text = xmlText(
+        allWordXml(renderQuoteWordV2FilledDocx(readFileSync(templatePath), document)),
+      );
+      expect(text).toContain("À réception");
+      expect(text).not.toContain("majoré de 10 points");
+    },
+  );
 
   it("affiche la remise client avant le total net HT", () => {
     const document = makeDocument();

@@ -40,6 +40,7 @@ export function makeQuoteWordV2TestDocument(number = "D-2026-0042"): QuoteDocume
       chequePayee: "SOCIETE TEST",
     },
     client: {
+      type: "ENTREPRISE",
       id: "22222222-2222-4222-8222-222222222222",
       displayName: "CLIENT TEST",
       contactName: "Alice Martin",

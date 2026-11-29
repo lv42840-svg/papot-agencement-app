@@ -221,6 +221,99 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     }
   });
 
+  it.each([
+    ["30 jours", "2026-11-19", "2026-11-19T10:00:00Z", "2026-12-19", "19/12/2026"],
+    ["45 jours fin de mois", "2026-11-19", "2026-11-20T10:00:00Z", "2027-01-14", "14/01/2027"],
+  ])(
+    "fige le taux BCE lors de l’émission, sans modifier le délai %s",
+    (terms, service, issue, due, frenchDue) => {
+      const draft = makeDraft();
+      const original = { ...empty(), drafts: [draft] };
+      const record = issueNativeInvoice(
+        original,
+        {
+          ...prepare(draft.id, draft.updatedAt),
+          serviceOn: service,
+          dueOn: due,
+          latePenaltyRatePercent: "BCE_PLUS_10",
+        },
+        company,
+        { ...client, paymentTerms: terms },
+        "Lucien",
+        new Date(issue),
+      ).nativeInvoiceLedger!.invoices[0];
+      expect(record.latePenaltyRatePercent).toBe(12.4);
+      expect(record.latePenaltyBasis).toBe("BCE_PLUS_10");
+      expect(record.collectionFeeCents).toBe(4000);
+      expect(record.dueOn).toBe(due);
+      const pdf = generateNativeInvoicePdf(record, { testOnly: true });
+      const pdfText = Buffer.from(pdf).toString("latin1");
+      const annexStart = pdfText.indexOf("CONDITIONS GÉNÉRALES DE VENTE");
+      expect(annexStart).toBeGreaterThan(0);
+      for (const part of [pdfText.slice(0, annexStart), pdfText.slice(annexStart)]) {
+        const page = [...part.matchAll(/\((.*)\) Tj ET/g)].map((match) => match[1]).join(" ");
+        expect(page).toContain(terms);
+        expect(page).toContain(frenchDue);
+        expect(page).toContain("majoré de 10 points");
+        expect(page).toContain("12,40 %");
+        expect(page).toContain("40,00 EUR");
+      }
+      const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+      if (dir) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "facture-taux-bce-" + due + ".pdf"), pdf);
+      }
+    },
+  );
+
+  it("n'impose ni un taux non vérifié ni la règle B2B à un autre profil", () => {
+    const draft = makeDraft();
+    const original = { ...empty(), drafts: [draft] };
+    const input = {
+      ...prepare(draft.id, draft.updatedAt),
+      latePenaltyRatePercent: "BCE_PLUS_10",
+    } as const;
+    const individual = {
+      ...client,
+      type: "PARTICULIER" as const,
+      lastName: "Client test",
+      paymentTerms: "À réception",
+    };
+    for (const other of [individual, { ...client, type: "COLLECTIVITE" as const }]) {
+      expect(() =>
+        issueNativeInvoice(
+          original,
+          input,
+          company,
+          other,
+          "Lucien",
+          new Date("2026-11-20T10:00:00Z"),
+        ),
+      ).toThrow("BILLING_NATIVE_BCE_RATE_REQUIRES_PRIVATE_B2B");
+    }
+    expect(() =>
+      issueNativeInvoice(
+        original,
+        { ...input, dueOn: "2027-02-01" },
+        company,
+        client,
+        "Lucien",
+        new Date("2027-01-01T10:00:00Z"),
+      ),
+    ).toThrow("BILLING_NATIVE_BCE_RATE_NOT_AVAILABLE");
+    const existingFlow = issueNativeInvoice(
+      original,
+      { ...input, latePenaltyRatePercent: 12 },
+      company,
+      individual,
+      "Lucien",
+      new Date("2026-11-20T10:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0];
+    expect(existingFlow.latePenaltyBasis).toBeUndefined();
+    expect(existingFlow.paymentTerms).toBe("À réception");
+    expect(existingFlow.collectionFeeCents).toBe(0);
+  });
+
   it("fige l'avancement cumulé d'une situation et affiche le montant propre à la période", () => {
     const lineId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const market = {
