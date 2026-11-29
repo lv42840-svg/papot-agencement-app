@@ -136,6 +136,9 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     expect(pdf).toContain("Échéance au : 20/12/2026");
     expect(pdf).not.toContain("Télécharger");
     expect(pdf).not.toContain("Partager");
+    expect(pdf).toContain("CONDITIONS GÉNÉRALES DE VENTE");
+    expect(pdf).toContain("Clause de réserve de propriété");
+    expect(pdf).toContain("Page 2/2");
 
     const rowCount = 85;
     const many = {
@@ -224,6 +227,7 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     const pdf = Buffer.from(generateNativeInvoicePdf(second)).toString("latin1");
     expect(pdf).toContain("Avancement cumulé : 70 %");
     expect(pdf).toContain("Situation du jour HT");
+    expect(pdf).toContain("CONDITIONS GÉNÉRALES DE VENTE");
     expect(pdf).toContain("450,00 EUR");
     const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
     if (dir) {

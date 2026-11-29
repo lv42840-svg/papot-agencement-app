@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { lineHtCents } from "./document-lines";
+import { invoiceSalesTerms } from "./invoice-sales-terms";
 import type { NativeIssuedInvoice } from "./native-issuance";
 
 /** Legal PDF rendered only from the immutable numbered snapshot, never from draft data. */
@@ -115,7 +116,7 @@ export function generateNativeInvoicePdf(
     alignRight = false,
   ) =>
     add(
-      `${color} rg BT /${bold ? "F2" : "F1"} ${size} Tf ${(alignRight ? x - width(value, size) : x).toFixed(2)} ${PAGE_HEIGHT - top} Td (${escaped(value)}) Tj ET`,
+      `${color} rg BT /${bold ? "F2" : "F1"} ${size} Tf ${(alignRight ? x - width(value, size) : x).toFixed(2)} ${(PAGE_HEIGHT - top).toFixed(2)} Td (${escaped(value)}) Tj ET`,
     );
   const numeric = (value: string, x: number, top: number, max: number) =>
     text(value, x, top, Math.min(8, (max * 8) / Math.max(1, width(value, 8))), false, ink, true);
@@ -368,6 +369,29 @@ export function generateNativeInvoicePdf(
       invoice.seller.rcs +
       (invoice.seller.ape ? " · APE : " + invoice.seller.ape : ""),
   ]);
+
+  // Append the supplied sales terms only during generation of a new invoice.
+  // Archived invoices are served from their saved PDF bytes, not from this renderer.
+  const termsBottom = 754;
+  function nextSalesTermsPage() {
+    nextPage();
+    text("CONDITIONS GÉNÉRALES DE VENTE", left + 12, 61, 11, true);
+    y = 76;
+  }
+  nextSalesTermsPage();
+  for (const section of invoiceSalesTerms) {
+    if (y > termsBottom - 27) nextSalesTermsPage();
+    text(section.heading, left + 12, y, 8.3, true);
+    y += 12;
+    for (const paragraph of section.paragraphs) {
+      for (const line of wrapTo(paragraph, 525, 7.7)) {
+        if (y > termsBottom - 11) nextSalesTermsPage();
+        text(line, left + 12, y, 7.7);
+        y += 9.8;
+      }
+    }
+    y += 5;
+  }
 
   const total = pages.length;
   for (const [i, page] of pages.entries()) {
