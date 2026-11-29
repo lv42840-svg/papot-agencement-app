@@ -142,6 +142,20 @@ pdfIntegration("quote Word V2 PDF integration", () => {
     if (artifactDir) {
       const specimen = makeQuoteWordV2TestDocument("D-2026-OPTIONS-TEST");
       specimen.pendingOptions = longQuoteDocument().pendingOptions.slice(0, 1);
+      specimen.items.push({
+        ...specimen.items.find((item) => item.kind === "LINE")!,
+        id: "demo-option-line",
+        scope: "PENDING_OPTION",
+        optionId: "option-pending",
+        optionLabel: "Éclairage décoratif",
+        optionStatus: "PENDING",
+        text: "Éclairage LED sous meuble",
+        richText: null,
+        clientPhotos: [],
+        unitPriceHt: 250,
+        totalHtCents: 25000,
+        vatCents: 5000,
+      });
       const withOption = await renderQuoteWordV2Pdf(template, specimen);
       await writeFile(path.join(artifactDir, "devis-papot-options-apercu.pdf"), withOption.pdf);
     }
