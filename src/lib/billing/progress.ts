@@ -16,7 +16,10 @@ export type LineProgressResult = {
 
 export function calculateLineProgress(
   payload: BillingPayload,
-  source: BillingSource,
+  source: Pick<
+    BillingSource,
+    "quoteId" | "chantierId" | "sourceMode" | "lines" | "contractTaxGroups" | "contractHtCents"
+  >,
   percentages: LineProgressInput[],
 ): LineProgressResult {
   const lines = source.lines;

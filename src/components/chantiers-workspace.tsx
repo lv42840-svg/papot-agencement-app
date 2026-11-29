@@ -55,7 +55,8 @@ function normalize(value: string): string {
   return value.trim().toLocaleLowerCase("fr-FR");
 }
 
-function formatDateOnly(value: string): string {
+function formatDateOnly(value: string | null): string {
+  if (!value) return "Non planifiée";
   const [year, month, day] = value.split("-").map(Number);
   return new Intl.DateTimeFormat("fr-FR", {
     day: "numeric",
@@ -105,9 +106,10 @@ export function ChantiersWorkspace() {
         error?: string;
       };
       if (!chantiersResponse.ok) throw new Error(chantiersBody.error ?? "CHANTIERS_LOAD_FAILED");
-      if (!commercialResponse.ok) throw new Error(commercialBody.error ?? "COMMERCIAL_LOAD_FAILED");
+      if (!commercialResponse.ok && ![401, 403].includes(commercialResponse.status))
+        throw new Error(commercialBody.error ?? "COMMERCIAL_LOAD_FAILED");
       setChantiersSnapshot(chantiersBody);
-      setCommercialSnapshot(commercialBody);
+      setCommercialSnapshot(commercialResponse.ok ? commercialBody : null);
     } catch (loadError) {
       const code = loadError instanceof Error ? loadError.message : "CHANTIERS_LOAD_FAILED";
       setError(errorMessages[code] ?? "Impossible de charger les chantiers.");
@@ -184,16 +186,23 @@ export function ChantiersWorkspace() {
       <section className="chantiersHeading">
         <div>
           <h1>Chantiers</h1>
-          <p>Affaires lancées, suivi opérationnel, clôture, annulation et archives.</p>
+          <p>Chantiers directs et affaires lancées, du suivi opérationnel aux archives.</p>
         </div>
-        <button
-          className="chantiersRefresh"
-          type="button"
-          onClick={() => void load()}
-          disabled={busy}
-        >
-          <RefreshCw size={14} /> Actualiser
-        </button>
+        <div className="buttonRow">
+          {chantiersSnapshot?.capabilities.canModify ? (
+            <Link className="primaryButton" href="/chantiers/nouveau">
+              Créer un chantier
+            </Link>
+          ) : null}
+          <button
+            className="chantiersRefresh"
+            type="button"
+            onClick={() => void load()}
+            disabled={busy}
+          >
+            <RefreshCw size={14} /> Actualiser
+          </button>
+        </div>
       </section>
 
       {error ? <div className="chantiersError">{error}</div> : null}
