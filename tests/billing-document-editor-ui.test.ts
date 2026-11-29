@@ -16,9 +16,9 @@ describe("facturation: éditeur identique au parcours devis", () => {
     expect(page).toContain("<BillingDocumentEditor draftId={draftId} />");
   });
 
-  it("propose directement le pourcentage global pour un acompte et par ligne pour une situation", () => {
+  it("ouvre en facture classique et propose le pourcentage si on choisit un acompte ou une situation", () => {
     const ui = readFileSync("src/components/billing-workspace.tsx", "utf8");
-    expect(ui).toContain('useState<BillingType>("DEPOSIT")');
+    expect(ui).toContain('useState<BillingType>("STANDARD")');
     expect(ui).toContain('useState<"AMOUNT" | "PERCENT" | "LINES">("PERCENT")');
     expect(ui).toContain('setMode(e.target.value === "PROGRESS" ? "LINES" : "PERCENT")');
     expect(ui).toContain("Avancement par ligne (%)");
