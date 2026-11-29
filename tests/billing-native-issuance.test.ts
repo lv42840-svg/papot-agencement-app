@@ -178,6 +178,49 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     }
   });
 
+  it("reprend les mêmes conditions particulières sur la facture et dans les CGDV", () => {
+    const draft = makeDraft();
+    const customClient = { ...client, paymentTerms: "45 jours fin de mois" };
+    const input = {
+      ...prepare(draft.id, draft.updatedAt),
+      dueOn: "2027-01-31",
+      latePenaltyRatePercent: 12.5,
+    };
+    const record = issueNativeInvoice(
+      { ...empty(), drafts: [draft] },
+      input,
+      company,
+      customClient,
+      "Lucien",
+      new Date("2026-11-20T10:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0];
+    const render = (collectionFeeCents: number) =>
+      Buffer.from(generateNativeInvoicePdf({ ...record, collectionFeeCents })).toString("latin1");
+    const actual = render(4000);
+    const annex = actual.split("CONDITIONS GÉNÉRALES DE VENTE")[1]!;
+    const front = actual.split("CONDITIONS GÉNÉRALES DE VENTE")[0]!;
+    for (const text of [
+      "45 jours fin de mois",
+      "Échéance au : 31/01/2027",
+      "taux annuel 12,5 %",
+      "Indemnité forfaitaire de recouvrement : 40,00 EUR",
+    ]) {
+      expect(front).toContain(text);
+      expect(annex).toContain(text);
+    }
+    expect(annex).not.toContain("1,5 fois le taux");
+    expect(annex).not.toContain("sous 30 jours après leur réception");
+    expect(render(0)).not.toContain("Indemnité forfaitaire de recouvrement");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "facture-papot-cgdv-alignees.pdf"),
+        generateNativeInvoicePdf(record, { testOnly: true }),
+      );
+    }
+  });
+
   it("fige l'avancement cumulé d'une situation et affiche le montant propre à la période", () => {
     const lineId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const market = {

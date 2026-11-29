@@ -285,15 +285,19 @@ export function generateNativeInvoicePdf(
       ? [{ label: "Retenue de garantie TTC", amount: invoice.retentionTtcCents, bold: false }]
       : []),
   ];
-  const terms = [
+  // Use exactly the same snapshot and wording in the invoice and its annex.
+  const paymentTerms = [
     invoice.paymentTerms,
     ...(invoice.seller.paymentMethods
       ? ["Modes de paiement : " + invoice.seller.paymentMethods]
       : []),
-    "Pénalités de retard : taux annuel " + invoice.latePenaltyRatePercent + " %.",
+    "Pénalités de retard : taux annuel " + formatPercent(invoice.latePenaltyRatePercent) + ".",
     ...(invoice.collectionFeeCents > 0
       ? ["Indemnité forfaitaire de recouvrement : " + money(invoice.collectionFeeCents)]
       : []),
+  ];
+  const terms = [
+    ...paymentTerms,
     ...(invoice.seller.chequePayee ? ["Libellé des chèques : " + invoice.seller.chequePayee] : []),
     ...[
       invoice.seller.bankName,
@@ -372,7 +376,7 @@ export function generateNativeInvoicePdf(
 
   // Append the supplied sales terms only during generation of a new invoice.
   // Archived invoices are served from their saved PDF bytes, not from this renderer.
-  const termsBottom = 754;
+  const termsBottom = 760;
   function nextSalesTermsPage() {
     nextPage();
     text("CONDITIONS GÉNÉRALES DE VENTE", left + 12, 61, 11, true);
@@ -383,7 +387,16 @@ export function generateNativeInvoicePdf(
     if (y > termsBottom - 27) nextSalesTermsPage();
     text(section.heading, left + 12, y, 8.3, true);
     y += 12;
-    for (const paragraph of section.paragraphs) {
+    const paragraphs =
+      section.heading === "Paiements"
+        ? [
+            ...section.paragraphs,
+            "Échéance au : " + dateFR(invoice.dueOn),
+            ...paymentTerms,
+            "En cas de non-paiement à l’échéance, l’entrepreneur pourra suspendre les travaux dans un délai de 3 jours, après mise en demeure préalable au client restée infructueuse.",
+          ]
+        : section.paragraphs;
+    for (const paragraph of paragraphs) {
       for (const line of wrapTo(paragraph, 525, 7.7)) {
         if (y > termsBottom - 11) nextSalesTermsPage();
         text(line, left + 12, y, 7.7);

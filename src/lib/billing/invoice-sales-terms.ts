@@ -1,4 +1,4 @@
-/** Verbatim sales terms from the invoice model supplied by PAPOT, except PDF line breaks. */
+/** Sales terms from the supplied PAPOT invoice; payment details are rendered from the issued record. */
 export const invoiceSalesTerms = [
   {
     heading: "Conditions générales d’étude et d’installation - objet",
@@ -21,7 +21,7 @@ export const invoiceSalesTerms = [
   {
     heading: "Prix",
     paragraphs: [
-      "Les prix mentionnés dans l’offre sont établis hors taxe à la valeur du jour de la remise de l’offre, sous réserve de l’exécution des travaux dans les trois mois qui suivent la date de la commande - Passé ce délai, ils seront révisés en fonction des nouvelles conditions économiques survenues après la remise de l’offre selon la norme FN P 03 - 001 avec indice BT choisi selon la nature des prestations - Les taxes applicables sont celles en vigueur à la date de la facturation. « En cas de retard de paiement une indemnité forfaitaire de 40 pour frais de recouvrement est due. Mention obligatoire selon article L441 du Code de Commerce »",
+      "Les prix mentionnés dans l’offre sont établis hors taxe à la valeur du jour de la remise de l’offre, sous réserve de l’exécution des travaux dans les trois mois qui suivent la date de la commande - Passé ce délai, ils seront révisés en fonction des nouvelles conditions économiques survenues après la remise de l’offre selon la norme FN P 03 - 001 avec indice BT choisi selon la nature des prestations - Les taxes applicables sont celles en vigueur à la date de la facturation.",
     ],
   },
   {
@@ -57,7 +57,7 @@ export const invoiceSalesTerms = [
   {
     heading: "Paiements",
     paragraphs: [
-      "Le paiement des travaux réalisés par PAPOT LIBERAL s’effectue comme suit sur prix taxes comprises - À la commande, acompte de 30% du montant du devis (payable sous 15 jours) En cours de travaux, l’entreprise pourra demander le paiement d’acomptes au prorata de l’avancement En fin de travaux, facturation du solde. Les demandes de paiement et factures seront réglées à l’entreprise par virement sous 30 jours après leur réception. Aucun escompte pour règlement anticipé et pénalités de retard de 1,5 fois le taux de l’intérêt légal, en cas de dépassement du délai de paiement - En cas de non-paiement à l’échéance, l’entrepreneur pourra suspendre les travaux dans un délai de 3 jours, après mise en demeure préalable au client restée infructueuse.",
+      "À la commande, l’acompte suit les conditions convenues au devis. En cours de travaux, l’entreprise pourra demander des acomptes au prorata de l’avancement. En fin de travaux, le solde est facturé. Aucun escompte pour règlement anticipé.",
     ],
   },
   {
