@@ -24,14 +24,21 @@ function normalizedRepository(repository: QuotesRepository): QuotesRepository {
   };
 }
 
-export function createQuotesRepository(): QuotesRepository {
-  if (isLocalStorageMode()) return normalizedRepository(createLocalQuotesRepository());
+export function createQuotesRepository(
+  scope: "quotes" | "direct-invoice" = "quotes",
+): QuotesRepository {
+  if (isLocalStorageMode()) return normalizedRepository(createLocalQuotesRepository(scope));
 
   let repositoryPromise: Promise<QuotesRepository> | null = null;
   const initialize = () => {
     repositoryPromise ??= (async () => {
       const pool = getServerDbPool();
       await runServerDbMigrations(pool);
+      if (scope === "direct-invoice") {
+        return normalizedRepository(
+          createPostgresQuotesRepository(pool, "papot_direct_invoice_editors_state"),
+        );
+      }
       await ensureQuotesPostgresCutover({
         pool,
         acquireSource: async () => loadLocalQuotesPayload(),

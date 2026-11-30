@@ -304,6 +304,9 @@ export function generateNativeInvoicePdf(
       : []),
   ];
   const terms = [
+    ...(invoice.directEditorDiscountCents
+      ? ["Remise HT déjà déduite : " + money(invoice.directEditorDiscountCents)]
+      : []),
     ...paymentTerms,
     ...(invoice.seller.chequePayee ? ["Libellé des chèques : " + invoice.seller.chequePayee] : []),
     ...[

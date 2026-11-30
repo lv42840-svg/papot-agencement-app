@@ -1,14 +1,11 @@
 import { NextResponse } from "next/server";
-import {
-  requireModuleRequestContext,
-  desktopRequestErrorStatus,
-} from "@/lib/desktop/request-context";
+import { desktopRequestErrorStatus } from "@/lib/desktop/request-context";
 import {
   assertQuoteRevision,
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { quoteEditorRequest } from "@/lib/quotes/editor-request";
 import { registerQuoteItemPhotos } from "@/lib/quotes/item-photos";
 import { cleanupQuoteItemPhotos, uploadQuoteItemPhotos } from "@/lib/quotes/item-photo-storage";
 import { getServerFileStore } from "@/lib/server-files/runtime";
@@ -36,8 +33,7 @@ export async function POST(request: Request, context: RouteContext) {
   let store: ReturnType<typeof getServerFileStore> | undefined;
   try {
     const { quoteId, itemId } = await context.params;
-    const requestContext = await requireModuleRequestContext("quotes", "WRITE");
-    const repository = createQuotesRepository();
+    const { context: requestContext, repository } = await quoteEditorRequest(request, "WRITE");
     const expectedRevision = expectedQuoteRevision(request);
     const current = await repository.load();
     const quote = assertQuoteRevision(current, quoteId, expectedRevision);

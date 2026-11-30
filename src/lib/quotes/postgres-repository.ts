@@ -18,19 +18,24 @@ type QuotesStateRow = {
 
 type Queryable = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 
-async function loadState(queryable: Queryable): Promise<QuotesStateRow> {
+type QuoteStateTable = "papot_quotes_state" | "papot_direct_invoice_editors_state";
+
+async function loadState(queryable: Queryable, table: QuoteStateTable): Promise<QuotesStateRow> {
   const result = await queryable.query<QuotesStateRow>(
-    "SELECT version, payload FROM papot_quotes_state WHERE scope = 'global'",
+    `SELECT version, payload FROM ${table} WHERE scope = 'global'`,
   );
   const row = result.rows[0];
   if (!row) throw new Error("QUOTES_STORAGE_NOT_INITIALIZED");
   return row;
 }
 
-export function createPostgresQuotesRepository(pool: Pool = getServerDbPool()): QuotesRepository {
+export function createPostgresQuotesRepository(
+  pool: Pool = getServerDbPool(),
+  table: QuoteStateTable = "papot_quotes_state",
+): QuotesRepository {
   return {
     async load() {
-      const row = await loadState(pool);
+      const row = await loadState(pool, table);
       return parseNativeQuotesPayload(row.payload);
     },
 
@@ -39,7 +44,7 @@ export function createPostgresQuotesRepository(pool: Pool = getServerDbPool()): 
         const locked = await client.query<QuotesStateRow>(
           `
             SELECT version, payload
-            FROM papot_quotes_state
+            FROM ${table}
             WHERE scope = 'global'
             FOR UPDATE
           `,
@@ -57,7 +62,7 @@ export function createPostgresQuotesRepository(pool: Pool = getServerDbPool()): 
 
         const saved = await client.query<{ payload: unknown }>(
           `
-            UPDATE papot_quotes_state
+            UPDATE ${table}
             SET version = version + 1,
                 payload = $1,
                 updated_at = NOW()

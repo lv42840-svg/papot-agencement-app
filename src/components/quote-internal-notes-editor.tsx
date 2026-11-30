@@ -1,5 +1,7 @@
 "use client";
 
+import { useDirectInvoiceMode, useQuoteEditorApi } from "./quote-editor-mode";
+
 import { LockKeyhole, Save } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
@@ -28,6 +30,8 @@ export function QuoteInternalNotesEditor({
   canWrite: boolean;
   onSaved: (payload: NativeQuotesPayload) => void;
 }) {
+  const quoteApi = useQuoteEditorApi();
+  const invoice = useDirectInvoiceMode();
   const editable = canWrite && quote.status === "DRAFT";
   const [notes, setNotes] = useState(quote.internalNotes);
   const [saving, setSaving] = useState(false);
@@ -41,7 +45,7 @@ export function QuoteInternalNotesEditor({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(`/api/desktop/quotes/${quote.id}/notes`, {
+      const response = await fetch(quoteApi(`/api/desktop/quotes/${quote.id}/notes`), {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -90,7 +94,7 @@ export function QuoteInternalNotesEditor({
             maxLength={20_000}
             placeholder="Ex. Ligne 1.2 : prévoir…"
             disabled={saving}
-            aria-label="Notes internes du devis"
+            aria-label={invoice ? "Notes internes de la facture" : "Notes internes du devis"}
           />
           <div className="quoteInternalActions">
             <span>{notes.length.toLocaleString("fr-FR")} / 20 000</span>

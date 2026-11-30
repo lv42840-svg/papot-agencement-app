@@ -1,5 +1,7 @@
 "use client";
 
+import { useDirectInvoiceMode, useQuoteEditorApi } from "./quote-editor-mode";
+
 import {
   type DragEvent,
   type FormEvent,
@@ -376,10 +378,11 @@ async function postLibrary(body: Record<string, unknown>) {
 }
 
 async function postQuotePricing(
+  quoteApi: (url: string) => string,
   body: Record<string, unknown>,
   updatedAt: string,
 ): Promise<NativeQuotesPayload> {
-  const response = await fetch("/api/desktop/quotes/pricing", {
+  const response = await fetch(quoteApi("/api/desktop/quotes/pricing"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -405,9 +408,11 @@ export function QuoteStructuredLinesEditor({
   onSaved: (payload: NativeQuotesPayload) => void;
   headerActions?: ReactNode;
 }) {
+  const quoteApi = useQuoteEditorApi();
+  const invoice = useDirectInvoiceMode();
   const postQuotePricingForQuote = (body: Record<string, unknown>) => {
     if (!quote) throw new Error("QUOTE_NOT_FOUND");
-    return postQuotePricing(body, quote.updatedAt);
+    return postQuotePricing(quoteApi, body, quote.updatedAt);
   };
 
   const [formOpen, setFormOpen] = useState(false);
@@ -693,7 +698,7 @@ export function QuoteStructuredLinesEditor({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...quoteRevisionHeaders(quote.updatedAt) },
         body: JSON.stringify({
@@ -758,7 +763,7 @@ export function QuoteStructuredLinesEditor({
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -868,7 +873,7 @@ export function QuoteStructuredLinesEditor({
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -981,7 +986,7 @@ export function QuoteStructuredLinesEditor({
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1032,7 +1037,7 @@ export function QuoteStructuredLinesEditor({
               parentId: headingEditor.parentId,
               title: headingEditor.title,
             };
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1318,7 +1323,7 @@ export function QuoteStructuredLinesEditor({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1367,7 +1372,7 @@ export function QuoteStructuredLinesEditor({
     setNotice("");
 
     try {
-      const response = await fetch("/api/desktop/quotes", {
+      const response = await fetch(quoteApi("/api/desktop/quotes"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2274,11 +2279,11 @@ export function QuoteStructuredLinesEditor({
   return (
     <section
       className="panel quoteLinesPanel"
-      aria-label={`Contenu du devis ${quote.model.subject}`}
+      aria-label={`Contenu ${invoice ? "de la facture" : "du devis"} ${quote.model.subject}`}
     >
       <div className="panelHeader quoteLinesHeader">
         <div>
-          <p className="eyebrow">Devis</p>
+          <p className="eyebrow">{invoice ? "Facture" : "Devis"}</p>
           <h2>{quote.model.subject}</h2>
           <p className="muted">
             {quote.variantName} · V{quote.version} · {lines.length} ouvrage

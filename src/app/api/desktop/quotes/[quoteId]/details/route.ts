@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { requireModuleRequestContext } from "@/lib/desktop/request-context";
 import {
   assertQuoteRevision,
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { quoteEditorRequest } from "@/lib/quotes/editor-request";
 import {
   quoteGeneralDetailsSchema,
   updateDraftQuoteGeneralDetails,
@@ -22,8 +21,7 @@ export async function PATCH(
   try {
     const { quoteId } = await params;
     const details = quoteGeneralDetailsSchema.parse(await request.json());
-    const context = await requireModuleRequestContext("quotes", "WRITE");
-    const repository = createQuotesRepository();
+    const { context: context, repository } = await quoteEditorRequest(request, "WRITE");
     const expectedRevision = expectedQuoteRevision(request);
     const mutation = await repository.mutate((payload) => {
       assertQuoteRevision(payload, quoteId, expectedRevision);

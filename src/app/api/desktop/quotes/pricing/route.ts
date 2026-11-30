@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import {
-  desktopRequestErrorStatus,
-  requireModuleRequestContext,
-} from "@/lib/desktop/request-context";
+import { desktopRequestErrorStatus } from "@/lib/desktop/request-context";
 import {
   assertQuoteRevision,
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { quoteEditorRequest } from "@/lib/quotes/editor-request";
 import {
   applyQuotePricingMutation,
   quotePricingMutationSchema,
@@ -48,9 +45,8 @@ function errorStatus(code: string): number {
 export async function POST(request: Request) {
   try {
     const input = quotePricingMutationSchema.parse(await request.json());
-    const context = await requireModuleRequestContext("quotes", "WRITE");
+    const { context: context, repository } = await quoteEditorRequest(request, "WRITE");
     const actor = { userId: context.user.id, displayName: context.user.displayName };
-    const repository = createQuotesRepository();
     const expectedRevision = expectedQuoteRevision(request);
     const mutation = await repository.mutate((payload) => {
       assertQuoteRevision(payload, input.quoteId, expectedRevision);

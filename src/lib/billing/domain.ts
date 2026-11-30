@@ -131,6 +131,8 @@ export const billingDraftSchema = billingSourceSchema.extend({
   id: z.string().uuid(),
   requestId: z.string().uuid(),
   directWithoutMarket: z.literal(true).optional(),
+  directEditorPaymentTerms: z.string().trim().min(1).max(1000).optional(),
+  directEditorDiscountCents: centsSchema.positive().optional(),
   status: z.enum(["DRAFT", "APPROVED"]),
   approvedAt: dateTimeSchema.optional(),
   approvedByName: z.string().trim().min(1).optional(),
@@ -655,6 +657,7 @@ export function updateBillingDraft(
 ): BillingDraft {
   const draft = payload.drafts.find((item) => item.id === draftId);
   if (!draft) throw new Error("BILLING_DRAFT_NOT_FOUND");
+  if (draft.directEditorPaymentTerms) throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.status !== "DRAFT") throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.updatedAt !== input.expectedUpdatedAt) throw new Error("BILLING_VERSION_CONFLICT");
   assertBillingVisaEditable(payload, draftId);
@@ -725,6 +728,7 @@ export function updateBillingDocument(
   const index = payload.drafts.findIndex((candidate) => candidate.id === draftId);
   if (index < 0) throw new Error("BILLING_DRAFT_NOT_FOUND");
   const draft = payload.drafts[index];
+  if (draft.directEditorPaymentTerms) throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.status !== "DRAFT") throw new Error("BILLING_DRAFT_LOCKED");
   if (draft.updatedAt !== input.expectedUpdatedAt) throw new Error("BILLING_VERSION_CONFLICT");
   assertBillingVisaEditable(payload, draftId);

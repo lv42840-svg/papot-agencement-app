@@ -22,6 +22,7 @@ import {
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
 import { startQuoteCommercialWorkflow } from "@/lib/quotes/commercial-bridge";
+import { isDirectInvoiceEditor, quoteEditorRequest } from "@/lib/quotes/editor-request";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
 import { initializeQuoteVatFromClient } from "@/lib/quotes/legal-details";
 import { createLibraryComponentFromQuoteLine } from "@/lib/quotes/library-component";
@@ -102,7 +103,10 @@ export async function POST(request: Request) {
     const rawInput = await request.json();
     const input = quotesMutationSchema.parse(rawInput);
     const expectedRevision = input.action === "createDraft" ? null : expectedQuoteRevision(request);
-    const context = await requireModuleRequestContext("quotes", "WRITE");
+    const { context, repository } = await quoteEditorRequest(request, "WRITE");
+    if (isDirectInvoiceEditor(request) && input.action === "createDraft") {
+      throw new Error("QUOTES_REQUEST_INVALID");
+    }
     const actor = { userId: context.user.id, displayName: context.user.displayName };
 
     if (input.action === "createDraft") {
@@ -138,7 +142,6 @@ export async function POST(request: Request) {
         );
       }
 
-      const repository = createQuotesRepository();
       const mutation = await repository.mutate((payload) => {
         const created = applyQuotesMutation(
           payload,
@@ -230,7 +233,6 @@ export async function POST(request: Request) {
       }
     }
 
-    const repository = createQuotesRepository();
     const mutation = await repository.mutate(async (payload) => {
       assertQuoteRevision(payload, input.quoteId, expectedRevision!);
       const result = applyQuotesMutation(

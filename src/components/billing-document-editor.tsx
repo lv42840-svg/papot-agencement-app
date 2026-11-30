@@ -366,7 +366,8 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
   const latestVisa = draft && payload ? latestBillingVisa(payload, draft.id) : null;
   const visaRequired =
     draft && payload ? visaRequiredForChantier(payload, draft.chantierId) : false;
-  const editorCanEdit = canWrite && latestVisa?.status !== "SUBMITTED";
+  const editorCanEdit =
+    canWrite && !draft?.directEditorPaymentTerms && latestVisa?.status !== "SUBMITTED";
   const visaBlocksApproval =
     latestVisa?.status === "SUBMITTED" ||
     latestVisa?.status === "REFUSED" ||
@@ -803,6 +804,8 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
       </main>
     );
 
+  const fromSharedEditor = Boolean(draft.directEditorPaymentTerms);
+
   return (
     <div className="invoiceEditor">
       <header className="invoiceHeading">
@@ -843,17 +846,19 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
             )}
           </div>
         </div>
-        <div className="invoiceHeadingActions">
-          {dirty && <span className="invoiceModified">Modifications non enregistrées</span>}
-          <button
-            type="button"
-            className="primaryButton"
-            disabled={!editorCanEdit || busy || !dirty}
-            onClick={() => void save()}
-          >
-            <Save size={16} /> {busy ? "Enregistrement…" : "Enregistrer le projet"}
-          </button>
-        </div>
+        {!fromSharedEditor && (
+          <div className="invoiceHeadingActions">
+            {dirty && <span className="invoiceModified">Modifications non enregistrées</span>}
+            <button
+              type="button"
+              className="primaryButton"
+              disabled={!editorCanEdit || busy || !dirty}
+              onClick={() => void save()}
+            >
+              <Save size={16} /> {busy ? "Enregistrement…" : "Enregistrer le projet"}
+            </button>
+          </div>
+        )}
       </header>
 
       <ol className="billingProcessSteps" aria-label="Étapes de la facture">
@@ -907,397 +912,402 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
             ? "Projet verrouillé après validation interne."
             : latestVisa?.status === "SUBMITTED"
               ? "Version provisoire présentée : modification bloquée jusqu'à décision ou retrait."
-              : "Lecture seule : droit Facturation en écriture requis."}
+              : draft.directEditorPaymentTerms
+                ? "Prestations et règlement repris de l’éditeur. Vérifie la facture avant de l’émettre."
+                : "Lecture seule : droit Facturation en écriture requis."}
         </p>
       )}
 
-      <section className="invoiceCard">
-        <h2>Informations de la facture</h2>
-        <div className="invoiceMeta">
-          <label>
-            Intitulé de la facture
-            <select
-              value={label}
-              disabled={!editorCanEdit}
-              onChange={(e) => {
-                setLabel(e.target.value);
-                setDirty(true);
-              }}
-            >
-              {availableTitles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-            <Link href="/settings/billing" style={{ fontSize: 12 }}>
-              Gérer les intitulés dans Paramètres
-            </Link>
-          </label>
-          <label>
-            Observations / conditions
-            <textarea
-              rows={2}
-              value={notes}
-              disabled={!editorCanEdit}
-              maxLength={4000}
-              onChange={(e) => {
-                setNotes(e.target.value);
-                setDirty(true);
-              }}
-            />
-          </label>
-        </div>
-      </section>
+      {!fromSharedEditor && (
+        <>
+          <section className="invoiceCard">
+            <h2>Informations de la facture</h2>
+            <div className="invoiceMeta">
+              <label>
+                Intitulé de la facture
+                <select
+                  value={label}
+                  disabled={!editorCanEdit}
+                  onChange={(e) => {
+                    setLabel(e.target.value);
+                    setDirty(true);
+                  }}
+                >
+                  {availableTitles.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+                <Link href="/settings/billing" style={{ fontSize: 12 }}>
+                  Gérer les intitulés dans Paramètres
+                </Link>
+              </label>
+              <label>
+                Observations / conditions
+                <textarea
+                  rows={2}
+                  value={notes}
+                  disabled={!editorCanEdit}
+                  maxLength={4000}
+                  onChange={(e) => {
+                    setNotes(e.target.value);
+                    setDirty(true);
+                  }}
+                />
+              </label>
+            </div>
+          </section>
 
-      <section className="invoiceCard">
-        <h2>Déjà préparé sur ce chantier</h2>
-        <p>
-          Ces montants correspondent aux anciens projets, acomptes et situations du chantier, même
-          issus de plusieurs devis. Ils ne sont pas des factures officiellement émises.
-        </p>
-        {priorProjects.length === 0 ? (
-          <p>Aucun acompte ni situation précédemment préparé sur ce chantier.</p>
-        ) : (
-          <div className="invoiceScroll">
-            <table className="invoiceTable">
-              <thead>
-                <tr>
-                  <th>Projet précédent</th>
-                  <th>Date</th>
-                  <th>Statut</th>
-                  <th>HT</th>
-                  <th>TVA</th>
-                  <th>TTC</th>
-                </tr>
-              </thead>
-              <tbody>
-                {priorProjects.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <Link href={`/facturation/${item.id}`}>
-                        {labels[item.type]} · {item.label}
-                      </Link>
-                    </td>
-                    <td>{new Date(item.createdAt).toLocaleDateString("fr-FR")}</td>
-                    <td>
-                      {item.status === "APPROVED" ? "Validé en interne" : "Projet non validé"}
-                    </td>
-                    <td>{currency(item.amountHtCents)}</td>
-                    <td>{currency(item.vatCents)}</td>
-                    <td>{currency(item.totalTtcCents)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p>
-          <strong>Déjà préparé sur le chantier : {currency(priorHt)} HT</strong> · Projet actuel :{" "}
-          {currency(preview?.amountHtCents ?? draft.amountHtCents)} HT · Cumul après ce projet :{" "}
-          {currency(priorHt + (preview?.amountHtCents ?? draft.amountHtCents))} HT sur{" "}
-          {currency(draft.contractHtCents)} HT.
-        </p>
-      </section>
-
-      <section className="invoiceCard invoiceLines">
-        <div className="invoiceCardHeader">
-          <div>
-            <h2>Détail des prestations</h2>
-            <p>Modifie les lignes puis enregistre pour recalculer la facture.</p>
-          </div>
-          <div className="invoiceToolbar">
-            <button
-              className="secondaryButton"
-              type="button"
-              disabled={!editorCanEdit || busy}
-              onClick={() => addLine("TITLE")}
-            >
-              <Plus size={15} /> Titre / ouvrage
-            </button>
-            <button
-              className="secondaryButton"
-              type="button"
-              disabled={!editorCanEdit || busy || rows.length >= 1000}
-              onClick={() => addLine("TITLE", rows.length, "SUBSECTION")}
-            >
-              <Plus size={15} /> Sous-titre
-            </button>
-            <button
-              className="primaryButton"
-              type="button"
-              disabled={!editorCanEdit || busy || rows.length >= 1000}
-              onClick={() => addLine("FREE")}
-            >
-              <Plus size={15} /> Ajouter une ligne
-            </button>
-          </div>
-        </div>
-        <InvoiceOuvragesNavigator
-          lines={navigationRows}
-          disabled={!editorCanEdit || busy || draft.status !== "DRAFT"}
-          onNavigate={(id) =>
-            document.getElementById(`invoice-document-row-${id}`)?.scrollIntoView({
-              behavior: "smooth",
-              block: "center",
-            })
-          }
-          onInsertLine={(index) => addLine("FREE", index)}
-        />
-        <div className="invoiceScroll">
-          <table className="invoiceTable">
-            <thead>
-              <tr>
-                <th>N°</th>
-                <th>Désignation</th>
-                <th>Qté</th>
-                <th>Unité</th>
-                <th>Prix unit. HT</th>
-                <th>TVA</th>
-                <th>Affectation marché</th>
-                <th>Total HT</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, index) => {
-                const current = parsedRows[index];
-                const amount = current
-                  ? Math.round(current.quantity * current.unitPriceCents)
-                  : NaN;
-                return (
-                  <tr
-                    key={row.id}
-                    id={`invoice-document-row-${row.id}`}
-                    className={row.origin === "TITLE" ? "invoiceTitleRow" : ""}
-                  >
-                    <td className="invoiceIndex">{index + 1}</td>
-                    <td className="invoiceDescription">
-                      <input
-                        aria-label={`Désignation ligne ${index + 1}`}
-                        disabled={!editorCanEdit}
-                        value={row.description}
-                        onChange={(e) => alter(row.id, { description: e.target.value })}
-                      />
-                      {row.origin !== "TITLE" && (
-                        <small>
-                          {row.origin === "QUOTE"
-                            ? "Issu du devis"
-                            : "Ligne ajoutée à cette facture"}
-                        </small>
-                      )}
-                      {row.origin === "FREE" &&
-                        (editorCanEdit || Boolean(row.workElements?.length)) && (
-                          <BillingWorkElements
-                            elements={row.workElements ?? []}
-                            disabled={!editorCanEdit || busy}
-                            onChange={(elements) =>
-                              alter(row.id, {
-                                workElements: elements.length ? elements : undefined,
-                                priceInput: euros(billingWorkUnitPrice(elements)),
-                              })
-                            }
-                          />
-                        )}
-                    </td>
-                    {row.origin === "TITLE" ? (
-                      <td colSpan={6} className="invoiceTitleHint">
-                        <select
-                          aria-label={`Niveau du titre ligne ${index + 1}`}
-                          disabled={!editorCanEdit || busy}
-                          value={row.headingLevel ?? "SECTION"}
-                          onChange={(event) =>
-                            alter(row.id, {
-                              headingLevel: event.target.value as "SECTION" | "SUBSECTION",
-                            })
-                          }
-                        >
-                          <option value="SECTION">Titre / ouvrage</option>
-                          <option value="SUBSECTION">Sous-titre</option>
-                        </select>
-                      </td>
-                    ) : (
-                      <>
-                        <td>
-                          <input
-                            aria-label={`Quantité ligne ${index + 1}`}
-                            inputMode="decimal"
-                            disabled={!editorCanEdit}
-                            value={row.quantityInput}
-                            onChange={(e) => alter(row.id, { quantityInput: e.target.value })}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Unité ligne ${index + 1}`}
-                            disabled={!editorCanEdit}
-                            maxLength={40}
-                            value={row.unit}
-                            onChange={(e) => alter(row.id, { unit: e.target.value })}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Prix unitaire HT ligne ${index + 1}`}
-                            inputMode="decimal"
-                            disabled={!editorCanEdit}
-                            value={row.priceInput}
-                            readOnly={Boolean(row.workElements?.length)}
-                            onChange={(e) => alter(row.id, { priceInput: e.target.value })}
-                          />
-                        </td>
-                        <td>
-                          <select
-                            aria-label={`TVA ligne ${index + 1}`}
-                            disabled={!editorCanEdit}
-                            value={row.vatRatePercent}
-                            onChange={(e) =>
-                              alter(row.id, { vatRatePercent: Number(e.target.value) })
-                            }
-                          >
-                            {rates.map((rate) => (
-                              <option key={rate} value={rate}>
-                                {rate} %
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          {draft.type === "PROGRESS" && row.origin === "FREE" ? (
-                            <select
-                              aria-label={`Affectation de ${row.description}`}
-                              disabled={!editorCanEdit}
-                              value={row.allocationLineId ?? ""}
-                              onChange={(event) => {
-                                const chosen = draft.lines?.find(
-                                  (line) => line.lineId === event.target.value,
-                                );
-                                alter(row.id, {
-                                  allocationLineId: chosen?.lineId ?? null,
-                                  ...(chosen ? { vatRatePercent: chosen.vatRatePercent } : {}),
-                                });
-                              }}
-                            >
-                              <option value="">À affecter</option>
-                              {(draft.lines ?? []).map((line) => (
-                                <option key={line.lineId} value={line.lineId}>
-                                  {line.description}
-                                </option>
-                              ))}
-                            </select>
-                          ) : row.origin === "FREE" ? (
-                            <span>Prestation libre</span>
-                          ) : (
-                            <span>Ouvrage du marché</span>
-                          )}
-                        </td>
-                        <td className="invoiceLineSum">
-                          {Number.isSafeInteger(amount) ? currency(amount) : "À vérifier"}
-                        </td>
-                      </>
-                    )}
-                    <td className="invoiceRowTools">
-                      {editorCanEdit && (
-                        <>
-                          <button
-                            title="Monter"
-                            aria-label={`Monter ligne ${index + 1}`}
-                            disabled={moveInvoiceEditorRow(rows, index, -1) === rows || busy}
-                            onClick={() => reorder(index, -1)}
-                          >
-                            <ArrowUp size={14} />
-                          </button>
-                          <button
-                            title="Descendre"
-                            aria-label={`Descendre ligne ${index + 1}`}
-                            disabled={moveInvoiceEditorRow(rows, index, 1) === rows || busy}
-                            onClick={() => reorder(index, 1)}
-                          >
-                            <ArrowDown size={14} />
-                          </button>
-                          {row.origin !== "TITLE" && (
-                            <button
-                              title="Dupliquer"
-                              aria-label={`Dupliquer ligne ${index + 1}`}
-                              onClick={() => duplicate(row, index)}
-                            >
-                              <Copy size={14} />
-                            </button>
-                          )}
-                          <button
-                            title="Supprimer"
-                            aria-label={`Supprimer ligne ${index + 1}`}
-                            onClick={() => remove(row.id)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {draft.type === "PROGRESS" && draft.lines?.length ? (
-          <details className="invoiceProgress" open>
-            <summary>Avancement cumulé par ligne du devis</summary>
+          <section className="invoiceCard">
+            <h2>Déjà préparé sur ce chantier</h2>
             <p>
-              Tu peux corriger les pourcentages de cette situation. Recalcule les lignes puis
-              enregistre le projet. Les avancements antérieurs restent protégés.
+              Ces montants correspondent aux anciens projets, acomptes et situations du chantier,
+              même issus de plusieurs devis. Ils ne sont pas des factures officiellement émises.
             </p>
+            {priorProjects.length === 0 ? (
+              <p>Aucun acompte ni situation précédemment préparé sur ce chantier.</p>
+            ) : (
+              <div className="invoiceScroll">
+                <table className="invoiceTable">
+                  <thead>
+                    <tr>
+                      <th>Projet précédent</th>
+                      <th>Date</th>
+                      <th>Statut</th>
+                      <th>HT</th>
+                      <th>TVA</th>
+                      <th>TTC</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {priorProjects.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <Link href={`/facturation/${item.id}`}>
+                            {labels[item.type]} · {item.label}
+                          </Link>
+                        </td>
+                        <td>{new Date(item.createdAt).toLocaleDateString("fr-FR")}</td>
+                        <td>
+                          {item.status === "APPROVED" ? "Validé en interne" : "Projet non validé"}
+                        </td>
+                        <td>{currency(item.amountHtCents)}</td>
+                        <td>{currency(item.vatCents)}</td>
+                        <td>{currency(item.totalTtcCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p>
+              <strong>Déjà préparé sur le chantier : {currency(priorHt)} HT</strong> · Projet actuel
+              : {currency(preview?.amountHtCents ?? draft.amountHtCents)} HT · Cumul après ce projet
+              : {currency(priorHt + (preview?.amountHtCents ?? draft.amountHtCents))} HT sur{" "}
+              {currency(draft.contractHtCents)} HT.
+            </p>
+          </section>
+
+          <section className="invoiceCard invoiceLines">
+            <div className="invoiceCardHeader">
+              <div>
+                <h2>Détail des prestations</h2>
+                <p>Modifie les lignes puis enregistre pour recalculer la facture.</p>
+              </div>
+              <div className="invoiceToolbar">
+                <button
+                  className="secondaryButton"
+                  type="button"
+                  disabled={!editorCanEdit || busy}
+                  onClick={() => addLine("TITLE")}
+                >
+                  <Plus size={15} /> Titre / ouvrage
+                </button>
+                <button
+                  className="secondaryButton"
+                  type="button"
+                  disabled={!editorCanEdit || busy || rows.length >= 1000}
+                  onClick={() => addLine("TITLE", rows.length, "SUBSECTION")}
+                >
+                  <Plus size={15} /> Sous-titre
+                </button>
+                <button
+                  className="primaryButton"
+                  type="button"
+                  disabled={!editorCanEdit || busy || rows.length >= 1000}
+                  onClick={() => addLine("FREE")}
+                >
+                  <Plus size={15} /> Ajouter une ligne
+                </button>
+              </div>
+            </div>
+            <InvoiceOuvragesNavigator
+              lines={navigationRows}
+              disabled={!editorCanEdit || busy || draft.status !== "DRAFT"}
+              onNavigate={(id) =>
+                document.getElementById(`invoice-document-row-${id}`)?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "center",
+                })
+              }
+              onInsertLine={(index) => addLine("FREE", index)}
+            />
             <div className="invoiceScroll">
               <table className="invoiceTable">
                 <thead>
                   <tr>
-                    <th>Prestation du devis</th>
-                    <th>Avancement cumulé (%)</th>
+                    <th>N°</th>
+                    <th>Désignation</th>
+                    <th>Qté</th>
+                    <th>Unité</th>
+                    <th>Prix unit. HT</th>
+                    <th>TVA</th>
+                    <th>Affectation marché</th>
+                    <th>Total HT</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {draft.lines.map((line) => (
-                    <tr key={line.lineId}>
-                      <td>{line.description}</td>
-                      <td>
-                        <input
-                          aria-label={`Avancement cumulé de ${line.description}`}
-                          inputMode="decimal"
-                          disabled={!editorCanEdit || busy}
-                          value={progressValues[line.lineId] ?? "0"}
-                          onChange={(event) =>
-                            setProgressValues((old) => ({
-                              ...old,
-                              [line.lineId]: event.target.value,
-                            }))
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {rows.map((row, index) => {
+                    const current = parsedRows[index];
+                    const amount = current
+                      ? Math.round(current.quantity * current.unitPriceCents)
+                      : NaN;
+                    return (
+                      <tr
+                        key={row.id}
+                        id={`invoice-document-row-${row.id}`}
+                        className={row.origin === "TITLE" ? "invoiceTitleRow" : ""}
+                      >
+                        <td className="invoiceIndex">{index + 1}</td>
+                        <td className="invoiceDescription">
+                          <input
+                            aria-label={`Désignation ligne ${index + 1}`}
+                            disabled={!editorCanEdit}
+                            value={row.description}
+                            onChange={(e) => alter(row.id, { description: e.target.value })}
+                          />
+                          {row.origin !== "TITLE" && (
+                            <small>
+                              {row.origin === "QUOTE"
+                                ? "Issu du devis"
+                                : "Ligne ajoutée à cette facture"}
+                            </small>
+                          )}
+                          {row.origin === "FREE" &&
+                            (editorCanEdit || Boolean(row.workElements?.length)) && (
+                              <BillingWorkElements
+                                elements={row.workElements ?? []}
+                                disabled={!editorCanEdit || busy}
+                                onChange={(elements) =>
+                                  alter(row.id, {
+                                    workElements: elements.length ? elements : undefined,
+                                    priceInput: euros(billingWorkUnitPrice(elements)),
+                                  })
+                                }
+                              />
+                            )}
+                        </td>
+                        {row.origin === "TITLE" ? (
+                          <td colSpan={6} className="invoiceTitleHint">
+                            <select
+                              aria-label={`Niveau du titre ligne ${index + 1}`}
+                              disabled={!editorCanEdit || busy}
+                              value={row.headingLevel ?? "SECTION"}
+                              onChange={(event) =>
+                                alter(row.id, {
+                                  headingLevel: event.target.value as "SECTION" | "SUBSECTION",
+                                })
+                              }
+                            >
+                              <option value="SECTION">Titre / ouvrage</option>
+                              <option value="SUBSECTION">Sous-titre</option>
+                            </select>
+                          </td>
+                        ) : (
+                          <>
+                            <td>
+                              <input
+                                aria-label={`Quantité ligne ${index + 1}`}
+                                inputMode="decimal"
+                                disabled={!editorCanEdit}
+                                value={row.quantityInput}
+                                onChange={(e) => alter(row.id, { quantityInput: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                aria-label={`Unité ligne ${index + 1}`}
+                                disabled={!editorCanEdit}
+                                maxLength={40}
+                                value={row.unit}
+                                onChange={(e) => alter(row.id, { unit: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                aria-label={`Prix unitaire HT ligne ${index + 1}`}
+                                inputMode="decimal"
+                                disabled={!editorCanEdit}
+                                value={row.priceInput}
+                                readOnly={Boolean(row.workElements?.length)}
+                                onChange={(e) => alter(row.id, { priceInput: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <select
+                                aria-label={`TVA ligne ${index + 1}`}
+                                disabled={!editorCanEdit}
+                                value={row.vatRatePercent}
+                                onChange={(e) =>
+                                  alter(row.id, { vatRatePercent: Number(e.target.value) })
+                                }
+                              >
+                                {rates.map((rate) => (
+                                  <option key={rate} value={rate}>
+                                    {rate} %
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td>
+                              {draft.type === "PROGRESS" && row.origin === "FREE" ? (
+                                <select
+                                  aria-label={`Affectation de ${row.description}`}
+                                  disabled={!editorCanEdit}
+                                  value={row.allocationLineId ?? ""}
+                                  onChange={(event) => {
+                                    const chosen = draft.lines?.find(
+                                      (line) => line.lineId === event.target.value,
+                                    );
+                                    alter(row.id, {
+                                      allocationLineId: chosen?.lineId ?? null,
+                                      ...(chosen ? { vatRatePercent: chosen.vatRatePercent } : {}),
+                                    });
+                                  }}
+                                >
+                                  <option value="">À affecter</option>
+                                  {(draft.lines ?? []).map((line) => (
+                                    <option key={line.lineId} value={line.lineId}>
+                                      {line.description}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : row.origin === "FREE" ? (
+                                <span>Prestation libre</span>
+                              ) : (
+                                <span>Ouvrage du marché</span>
+                              )}
+                            </td>
+                            <td className="invoiceLineSum">
+                              {Number.isSafeInteger(amount) ? currency(amount) : "À vérifier"}
+                            </td>
+                          </>
+                        )}
+                        <td className="invoiceRowTools">
+                          {editorCanEdit && (
+                            <>
+                              <button
+                                title="Monter"
+                                aria-label={`Monter ligne ${index + 1}`}
+                                disabled={moveInvoiceEditorRow(rows, index, -1) === rows || busy}
+                                onClick={() => reorder(index, -1)}
+                              >
+                                <ArrowUp size={14} />
+                              </button>
+                              <button
+                                title="Descendre"
+                                aria-label={`Descendre ligne ${index + 1}`}
+                                disabled={moveInvoiceEditorRow(rows, index, 1) === rows || busy}
+                                onClick={() => reorder(index, 1)}
+                              >
+                                <ArrowDown size={14} />
+                              </button>
+                              {row.origin !== "TITLE" && (
+                                <button
+                                  title="Dupliquer"
+                                  aria-label={`Dupliquer ligne ${index + 1}`}
+                                  onClick={() => duplicate(row, index)}
+                                >
+                                  <Copy size={14} />
+                                </button>
+                              )}
+                              <button
+                                title="Supprimer"
+                                aria-label={`Supprimer ligne ${index + 1}`}
+                                onClick={() => remove(row.id)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-            <button
-              type="button"
-              className="secondaryButton"
-              disabled={!editorCanEdit || busy}
-              onClick={applyProgress}
-            >
-              Recalculer les lignes depuis les pourcentages
-            </button>
-            {pendingPercentages && <p>Avancements recalculés, enregistrement nécessaire.</p>}
-          </details>
-        ) : null}
-        <p className="invoiceHint">
-          Pour une situation, affecte chaque prestation ajoutée à l&apos;ouvrage du marché
-          qu&apos;elle concerne. Cette affectation consomme son budget, elle ne crée pas un nouveau
-          marché. Pour facturer des travaux supplémentaires dépassant le contrat, ajoute un
-          supplément au chantier et enregistre son accord.
-        </p>
-      </section>
-
-      {payload && (
+            {draft.type === "PROGRESS" && draft.lines?.length ? (
+              <details className="invoiceProgress" open>
+                <summary>Avancement cumulé par ligne du devis</summary>
+                <p>
+                  Tu peux corriger les pourcentages de cette situation. Recalcule les lignes puis
+                  enregistre le projet. Les avancements antérieurs restent protégés.
+                </p>
+                <div className="invoiceScroll">
+                  <table className="invoiceTable">
+                    <thead>
+                      <tr>
+                        <th>Prestation du devis</th>
+                        <th>Avancement cumulé (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draft.lines.map((line) => (
+                        <tr key={line.lineId}>
+                          <td>{line.description}</td>
+                          <td>
+                            <input
+                              aria-label={`Avancement cumulé de ${line.description}`}
+                              inputMode="decimal"
+                              disabled={!editorCanEdit || busy}
+                              value={progressValues[line.lineId] ?? "0"}
+                              onChange={(event) =>
+                                setProgressValues((old) => ({
+                                  ...old,
+                                  [line.lineId]: event.target.value,
+                                }))
+                              }
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button
+                  type="button"
+                  className="secondaryButton"
+                  disabled={!editorCanEdit || busy}
+                  onClick={applyProgress}
+                >
+                  Recalculer les lignes depuis les pourcentages
+                </button>
+                {pendingPercentages && <p>Avancements recalculés, enregistrement nécessaire.</p>}
+              </details>
+            ) : null}
+            <p className="invoiceHint">
+              Pour une situation, affecte chaque prestation ajoutée à l&apos;ouvrage du marché
+              qu&apos;elle concerne. Cette affectation consomme son budget, elle ne crée pas un
+              nouveau marché. Pour facturer des travaux supplémentaires dépassant le contrat, ajoute
+              un supplément au chantier et enregistre son accord.
+            </p>
+          </section>
+        </>
+      )}
+      {payload && !fromSharedEditor && (
         <BillingVisaPanel
           draft={draft}
           payload={payload}
@@ -1306,74 +1316,76 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
           onRefresh={reload}
         />
       )}
-      <section className="invoiceCard">
-        <h2>Retenue de garantie du projet</h2>
-        <p className="invoiceHint">
-          Cette retenue ne change pas le HT, la TVA ou le TTC du projet. Elle distingue uniquement
-          la part hors retenue de celle conservée en garantie. Aucun règlement réel n&apos;est créé
-          ici.
-        </p>
-        <div className="invoiceMeta">
-          <label>
-            Mode de saisie
-            <select
-              value={retentionMode}
-              disabled={!editorCanEdit || busy}
-              onChange={(event) => {
-                const mode = event.target.value as "PERCENT" | "AMOUNT";
-                setRetentionMode(mode);
-                setRetentionValue(
-                  mode === "AMOUNT"
-                    ? euros(draft.retention?.amountTtcCents ?? 0)
-                    : decimal(draft.retention?.ratePercent ?? 0),
-                );
-              }}
-            >
-              <option value="PERCENT">Pourcentage du TTC</option>
-              <option value="AMOUNT">Montant TTC en euros</option>
-            </select>
-          </label>
-          <label>
-            {retentionMode === "PERCENT" ? "Retenue (%)" : "Retenue TTC (€)"}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={retentionValue}
-              disabled={!editorCanEdit || busy}
-              onChange={(event) => setRetentionValue(event.target.value)}
-              aria-label="Saisir la retenue de garantie"
-            />
-          </label>
-        </div>
-        {!retentionPreview && (
-          <p role="alert" className="invoiceError">
-            Saisis une retenue comprise entre 0 et 100 % et ne dépassant pas le TTC du projet.
+      {!fromSharedEditor && (
+        <section className="invoiceCard">
+          <h2>Retenue de garantie du projet</h2>
+          <p className="invoiceHint">
+            Cette retenue ne change pas le HT, la TVA ou le TTC du projet. Elle distingue uniquement
+            la part hors retenue de celle conservée en garantie. Aucun règlement réel n&apos;est
+            créé ici.
           </p>
-        )}
-        {retentionPreview && preview && (
-          <div className="invoiceTotals">
-            <div>
-              <span>Retenue TTC indicative</span>
-              <strong>{currency(retentionPreview.amountTtcCents)}</strong>
-            </div>
-            <div>
-              <span>Part TTC hors retenue (indicative)</span>
-              <strong>{currency(preview.totalTtcCents - retentionPreview.amountTtcCents)}</strong>
-            </div>
+          <div className="invoiceMeta">
+            <label>
+              Mode de saisie
+              <select
+                value={retentionMode}
+                disabled={!editorCanEdit || busy}
+                onChange={(event) => {
+                  const mode = event.target.value as "PERCENT" | "AMOUNT";
+                  setRetentionMode(mode);
+                  setRetentionValue(
+                    mode === "AMOUNT"
+                      ? euros(draft.retention?.amountTtcCents ?? 0)
+                      : decimal(draft.retention?.ratePercent ?? 0),
+                  );
+                }}
+              >
+                <option value="PERCENT">Pourcentage du TTC</option>
+                <option value="AMOUNT">Montant TTC en euros</option>
+              </select>
+            </label>
+            <label>
+              {retentionMode === "PERCENT" ? "Retenue (%)" : "Retenue TTC (€)"}
+              <input
+                type="text"
+                inputMode="decimal"
+                value={retentionValue}
+                disabled={!editorCanEdit || busy}
+                onChange={(event) => setRetentionValue(event.target.value)}
+                aria-label="Saisir la retenue de garantie"
+              />
+            </label>
           </div>
-        )}
-        <button
-          type="button"
-          className="secondaryButton"
-          disabled={!editorCanEdit || busy || dirty || !preview || !retentionPreview}
-          onClick={() => void saveRetention()}
-        >
-          Enregistrer la retenue du projet
-        </button>
-        {dirty && (
-          <p className="invoiceHint">Enregistre d&apos;abord les modifications des lignes.</p>
-        )}
-      </section>
+          {!retentionPreview && (
+            <p role="alert" className="invoiceError">
+              Saisis une retenue comprise entre 0 et 100 % et ne dépassant pas le TTC du projet.
+            </p>
+          )}
+          {retentionPreview && preview && (
+            <div className="invoiceTotals">
+              <div>
+                <span>Retenue TTC indicative</span>
+                <strong>{currency(retentionPreview.amountTtcCents)}</strong>
+              </div>
+              <div>
+                <span>Part TTC hors retenue (indicative)</span>
+                <strong>{currency(preview.totalTtcCents - retentionPreview.amountTtcCents)}</strong>
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            className="secondaryButton"
+            disabled={!editorCanEdit || busy || dirty || !preview || !retentionPreview}
+            onClick={() => void saveRetention()}
+          >
+            Enregistrer la retenue du projet
+          </button>
+          {dirty && (
+            <p className="invoiceHint">Enregistre d&apos;abord les modifications des lignes.</p>
+          )}
+        </section>
+      )}
       {draft.status === "APPROVED" && (
         <section className="invoiceCard">
           <h2>Émission officielle PAPOT</h2>
@@ -1688,16 +1700,25 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
             <strong>{preview ? currency(preview.totalTtcCents) : "À vérifier"}</strong>
           </div>
         </div>
-        <div className="invoiceTotals invoiceComparison">
-          <div>
-            <span>Contrat retenu HT</span>
-            <strong>{currency(draft.contractHtCents)}</strong>
+        {fromSharedEditor ? (
+          <p>
+            Règlement : {draft.directEditorPaymentTerms}
+            {draft.directEditorDiscountCents
+              ? " · Remise HT incluse : " + currency(draft.directEditorDiscountCents)
+              : ""}
+          </p>
+        ) : (
+          <div className="invoiceTotals invoiceComparison">
+            <div>
+              <span>Contrat retenu HT</span>
+              <strong>{currency(draft.contractHtCents)}</strong>
+            </div>
+            <div>
+              <span>Montant initial du projet HT</span>
+              <strong>{currency(draft.amountHtCents)}</strong>
+            </div>
           </div>
-          <div>
-            <span>Montant initial du projet HT</span>
-            <strong>{currency(draft.amountHtCents)}</strong>
-          </div>
-        </div>
+        )}
         <div className="invoiceFooterActions">
           {draft.status === "DRAFT" && visaBlocksApproval && (
             <p role="status">
@@ -1710,49 +1731,53 @@ export function BillingDocumentEditor({ draftId }: { draftId: string }) {
               className="secondaryButton"
               type="button"
               disabled={
-                !editorCanEdit || busy || dirty || !preview || visaBlocksApproval || !!marketIssue
+                !canWrite || busy || dirty || !preview || visaBlocksApproval || !!marketIssue
               }
               onClick={() => void approve()}
             >
               Valider en interne et verrouiller
             </button>
           )}
-          <button
-            className="secondaryButton"
-            type="button"
-            onClick={() => {
-              if (dirty && !window.confirm("Abandonner les modifications non enregistrées ?"))
-                return;
-              setRows(initialRows.map((row) => ({ ...row })));
-              setLabel(draft.label);
-              setNotes(draft.notes);
-              setProgressValues(
-                Object.fromEntries(
-                  (draft.lines ?? []).map((line) => [
-                    line.lineId,
-                    decimal(
-                      draft.lineProgress?.find((row) => row.lineId === line.lineId)?.percent ??
-                        draft.cumulativePercent ??
-                        0,
+          {!fromSharedEditor && (
+            <>
+              <button
+                className="secondaryButton"
+                type="button"
+                onClick={() => {
+                  if (dirty && !window.confirm("Abandonner les modifications non enregistrées ?"))
+                    return;
+                  setRows(initialRows.map((row) => ({ ...row })));
+                  setLabel(draft.label);
+                  setNotes(draft.notes);
+                  setProgressValues(
+                    Object.fromEntries(
+                      (draft.lines ?? []).map((line) => [
+                        line.lineId,
+                        decimal(
+                          draft.lineProgress?.find((row) => row.lineId === line.lineId)?.percent ??
+                            draft.cumulativePercent ??
+                            0,
+                        ),
+                      ]),
                     ),
-                  ]),
-                ),
-              );
-              setPendingPercentages(null);
-              setDirty(false);
-              setError("");
-            }}
-          >
-            Annuler les modifications
-          </button>
-          <button
-            className="primaryButton"
-            type="button"
-            disabled={!editorCanEdit || busy || !dirty || !preview}
-            onClick={() => void save()}
-          >
-            <Save size={16} /> Enregistrer le projet
-          </button>
+                  );
+                  setPendingPercentages(null);
+                  setDirty(false);
+                  setError("");
+                }}
+              >
+                Annuler les modifications
+              </button>
+              <button
+                className="primaryButton"
+                type="button"
+                disabled={!editorCanEdit || busy || !dirty || !preview}
+                onClick={() => void save()}
+              >
+                <Save size={16} /> Enregistrer le projet
+              </button>
+            </>
+          )}
         </div>
       </section>
       <style jsx>{`

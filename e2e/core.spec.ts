@@ -18,7 +18,7 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await page.getByLabel("Identifiant").fill("audit-admin");
   await page.getByLabel("Mot de passe", { exact: true }).fill("Isolated-test-password-2026");
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/desktop-ready$/);
   for (const path of ["/devis", "/chantiers", "/heures", "/facturation"]) {
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
@@ -89,19 +89,113 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   expect(directHours.editHistory.at(-1).after.install).toBe(1);
   await page.getByRole("button", { name: "Factures de ce chantier" }).click();
   await page.getByRole("link", { name: "Nouvelle facture" }).click();
-  const directComposer = page.getByRole("region", { name: "Éditeur de facture sans devis" });
-  await directComposer.getByRole("button", { name: "Ajouter un ouvrage" }).click();
-  await directComposer.getByLabel("Désignation", { exact: true }).fill("Intervention");
-  await directComposer.getByLabel("Prix unitaire HT", { exact: true }).fill("80");
-  await directComposer.getByRole("button", { name: "Enregistrer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/facturation\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Créer une facture directe", exact: true }).click();
+  await expect(page).toHaveURL(/\/facturation\/directe\/[0-9a-f-]{36}$/);
+  const directEditorId = page.url().split("/").at(-1);
+  const info = page.getByRole("region", { name: "Informations générales de la facture" });
+  await info.getByRole("button", { name: "Modifier", exact: true }).click();
+  await info.getByLabel("Conditions de règlement").selectOption("45 jours fin de mois");
+  const paymentSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().includes("/details?mode=facture-directe"),
+  );
+  await info.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  expect((await paymentSave).status()).toBe(200);
+  await expect(info.getByRole("button", { name: "Modifier", exact: true })).toBeVisible();
+  await expect(info.getByText("45 jours fin de mois", { exact: true })).toBeVisible();
+  // SQLite mode does not provide the PostgreSQL library repository. Exercise
+  // the real shared picker and assert its payload, then persist the selected
+  // component's snapshot without a library reference in this local run.
+  const testLibrary = "00000000-0000-4000-8000-0000000000c1";
+  let selectedFromLibrary: string | undefined;
+  await page.route("**/api/desktop/library", async (route) => {
+    await route.fulfill({
+      json: { version: 0, payload: { schemaVersion: 1, components: [], ouvrages: [] } },
+    });
+  });
+  await page.route("**/api/desktop/quotes?mode=facture-directe", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body?.action === "upsertOuvrage") {
+      const component = body.components[0];
+      selectedFromLibrary = component?.libraryComponentId;
+      delete component.libraryComponentId;
+      await route.continue({ postData: JSON.stringify(body) });
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Ouvrage", exact: true }).click();
+  const ouvrage = page.locator("form.quoteOuvrageEditing");
+  await ouvrage.getByRole("textbox", { name: "Désignation de l’ouvrage" }).fill("Intervention");
+  await ouvrage
+    .getByRole("button", { name: "Ajouter un composant depuis la Bibliothèque" })
+    .click();
+  await ouvrage.getByPlaceholder("Rechercher un composant…").fill("Heure pose");
+  await ouvrage.getByRole("button", { name: /Heure pose/ }).click();
+  await ouvrage.getByLabel("Prix unitaire HT ouvrage").fill("80");
+  const richSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/rich-text?mode=facture-directe"),
+  );
+  await ouvrage.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  expect((await richSave).status()).toBe(200);
+  await expect(ouvrage).toHaveCount(0);
+  await page.reload();
+  await expect(info.getByText("45 jours fin de mois", { exact: true })).toBeVisible();
+  expect(selectedFromLibrary).toBe(testLibrary);
+  const discountField = page.getByLabel("Valeur de la remise client");
+  const applyDiscount = page.getByRole("button", { name: "Appliquer", exact: true });
+  // The server HTML renders an empty field before React hydrates it.
+  // Wait for its controlled value to make the action available.
+  await expect(async () => {
+    await discountField.fill("");
+    await discountField.pressSequentially("10");
+    await expect(applyDiscount).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  const discountSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/pricing?mode=facture-directe"),
+  );
+  await applyDiscount.click();
+  expect((await discountSave).status()).toBe(200);
+  await expect(page.getByText(/−8,00/).first()).toBeVisible();
+  const quotesBeforeInvoice = await (await page.request.get("/api/desktop/quotes")).json();
+  expect(quotesBeforeInvoice.payload.quotes).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: directEditorId })]),
+  );
+  await page.reload();
+  await expect(info).toContainText("45 jours fin de mois");
+  await page.getByRole("button", { name: "Envoyer la facture", exact: true }).click();
+  await expect(page).toHaveURL(/\/facturation\/directe\/[0-9a-f-]{36}$/);
+  await expect(
+    page.getByRole("button", { name: "Valider en interne et verrouiller" }),
+  ).toBeEnabled();
   const directBilling = await (await page.request.get("/api/desktop/billing")).json();
   expect(
     directBilling.payload.drafts.find(
       (draft: { chantierId: string }) => draft.chantierId === directChantierId,
     ),
-  ).toMatchObject({ commercialCaseId: null, clientId: client.focusClientId, amountHtCents: 8000 });
+  ).toMatchObject({
+    commercialCaseId: null,
+    clientId: client.focusClientId,
+    amountHtCents: 7200,
+    directEditorPaymentTerms: "45 jours fin de mois",
+    directEditorDiscountCents: 800,
+    documentLines: [
+      expect.objectContaining({
+        description: "Intervention",
+        unitPriceCents: 7200,
+      }),
+    ],
+  });
   expect(directBilling.issuedInvoices).toHaveLength(0);
+  expect(directBilling.payload.drafts[0].documentLines[0]).not.toHaveProperty("workElements");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Valider en interne et verrouiller" }).click();
+  await expect(page.getByText("VALIDÉ EN INTERNE · NON ÉMIS")).toBeVisible();
   const affair = await post("/api/desktop/commercial", {
     action: "create",
     name: "Affaire audit",
@@ -133,30 +227,18 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   expect(repeated.focusChantierId).toBe(first.focusChantierId);
   await page.goto(`/chantiers/${first.focusChantierId}`);
   await expect(page.locator("body")).toContainText("Affaire audit");
-  // Test the actual invoicing page and persisted draft, without official issuance.
+  // A chantier from an affaire without a retained quote opens the same editor.
+  // The full preparation, money and approval path was exercised above.
   await page.goto("/facturation");
   await page.getByRole("button", { name: /Créer une facture/ }).click();
   await page.getByLabel("Choisir un chantier à facturer").selectOption(first.focusChantierId);
-  const composer = page.getByRole("region", { name: "Éditeur de facture sans devis" });
-  await expect(composer).toBeVisible();
   await expect(page.getByText("Enregistrer le marché simplifié")).toHaveCount(0);
-  await composer.getByRole("button", { name: "Ajouter un ouvrage" }).click();
-  await composer.getByLabel("Désignation", { exact: true }).fill("Meuble d’accueil");
-  await composer.getByLabel("Quantité", { exact: true }).fill("2");
-  await composer.getByText("Éléments de l’ouvrage · internes", { exact: true }).click();
-  await composer.getByRole("button", { name: "Ajouter un élément" }).click();
-  await composer.getByLabel("Élément 1", { exact: true }).fill("Panneaux internes");
-  await composer.getByLabel("Prix unitaire HT de l’élément").fill("125");
-  await composer.getByRole("button", { name: "Enregistrer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/facturation\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Créer une facture directe", exact: true }).click();
+  await expect(page).toHaveURL(/\/facturation\/directe\/[0-9a-f-]{36}$/);
+  const linkedInfo = page.getByRole("region", { name: "Informations générales de la facture" });
+  await expect(linkedInfo).toContainText("Affaire audit");
+  await expect(linkedInfo).toContainText("Client audit");
   const billing = await (await page.request.get("/api/desktop/billing")).json();
-  const invoice = billing.payload.drafts.find(
-    (draft: { chantierId: string }) => draft.chantierId === first.focusChantierId,
-  );
-  expect(invoice.status).toBe("DRAFT");
-  expect(invoice.amountHtCents).toBe(25000);
-  expect(invoice.documentLines).toHaveLength(1);
-  expect(invoice.documentLines[0].workElements[0].description).toBe("Panneaux internes");
   expect(billing.payload.manualMarkets ?? []).toHaveLength(0);
   expect(billing.issuedInvoices).toHaveLength(0);
   const users = await (await page.request.get("/api/admin/users")).json();

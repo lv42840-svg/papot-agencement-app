@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  desktopRequestErrorStatus,
-  requireModuleRequestContext,
-} from "@/lib/desktop/request-context";
+import { desktopRequestErrorStatus } from "@/lib/desktop/request-context";
 import {
   assertQuoteRevision,
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { quoteEditorRequest } from "@/lib/quotes/editor-request";
 import { quoteRichTextSchema } from "@/lib/quotes/model";
 import { applyQuoteRichTextUpdate } from "@/lib/quotes/rich-text-mutation";
 
@@ -36,9 +33,8 @@ function statusFor(code: string): number {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const { quoteId, itemId } = await context.params;
-    const requestContext = await requireModuleRequestContext("quotes", "WRITE");
+    const { context: requestContext, repository } = await quoteEditorRequest(request, "WRITE");
     const body = requestSchema.parse(await request.json());
-    const repository = createQuotesRepository();
     const expectedRevision = expectedQuoteRevision(request);
     const actor = {
       userId: requestContext.user.id,
