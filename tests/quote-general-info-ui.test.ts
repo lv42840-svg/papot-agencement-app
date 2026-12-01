@@ -33,7 +33,9 @@ describe("quote general info UI", () => {
   it("utilise une sélection structurée pour les conditions de règlement", () => {
     expect(editor).toMatch(/<span>Conditions de règlement<\/span>\s*<select/);
     expect(editor).toContain("availablePaymentTerms.map");
-    expect(page).toContain("clients.clients.map((candidate) => candidate.paymentTerms)");
+    expect(page).toContain("client?.paymentTerms");
+    expect(page).toContain("...PAYMENT_TERM_OPTIONS");
+    expect(editor).toContain("crée une nouvelle version");
   });
 
   it("ne présente plus de champ de validité dans ce bloc", () => {

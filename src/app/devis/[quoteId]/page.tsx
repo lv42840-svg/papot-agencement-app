@@ -3,6 +3,7 @@ import { DesktopAppShell } from "@/components/desktop-app-shell";
 import { QuoteDirectEditor } from "@/components/quote-direct-editor";
 import { createClientsRepository } from "@/lib/clients/create-repository";
 import { clientDisplayName } from "@/lib/clients/domain";
+import { PAYMENT_TERM_OPTIONS } from "@/lib/clients/payment-terms";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { requireModuleRequestContext } from "@/lib/desktop/request-context";
 import { createQuoteEmailSettingsRepository } from "@/lib/quote-email-settings/create-repository";
@@ -44,7 +45,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
   const contractState = quoteContractSelectionState(quote, affair);
   const paymentTermOptions = Array.from(
     new Set(
-      [quote.model.paymentTerms, ...clients.clients.map((candidate) => candidate.paymentTerms)]
+      [quote.model.paymentTerms, client?.paymentTerms ?? "", ...PAYMENT_TERM_OPTIONS]
         .map((value) => value.trim())
         .filter((value) => value.length > 0),
     ),

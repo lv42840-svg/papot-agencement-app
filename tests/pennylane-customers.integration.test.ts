@@ -148,6 +148,40 @@ describeIfPostgres("import clients Pennylane et préservation du référentiel e
     expect(rows.rows[0].record.addressLine1).toBe("9 avenue de la Gare");
   });
 
+  it("autorise le règlement local sans déverrouiller l’identité Pennylane", async () => {
+    const repository = createPostgresClientsRepository(pool);
+    const linked = (await repository.load()).clients.find((client) => client.id === originalId)!;
+    const actor = { userId: randomUUID(), displayName: "Nadia" };
+    await repository.mutate(
+      {
+        ...linked,
+        action: "update",
+        clientId: linked.id,
+        paymentTerms: "45 jours fin de mois",
+      },
+      actor,
+    );
+    await expect(
+      repository.mutate(
+        {
+          ...linked,
+          action: "update",
+          clientId: linked.id,
+          companyName: "Nom différent",
+        },
+        actor,
+      ),
+    ).rejects.toThrow("CLIENT_PENNYLANE_READONLY");
+    await importPennylaneCustomer("IMPORT", providerId, null, "Nadia", pool);
+    expect(
+      (await repository.load()).clients.find((client) => client.id === originalId),
+    ).toMatchObject({
+      pennylaneId: providerId,
+      paymentTerms: "45 jours fin de mois",
+      paymentTermsLocalOverride: true,
+    });
+  });
+
   it("crée une fiche locale depuis le module Clients malgré le mode Pennylane", async () => {
     const repository = createPostgresClientsRepository(pool);
     const input = {

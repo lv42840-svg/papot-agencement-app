@@ -209,6 +209,14 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await expect(page).toHaveURL(/\/devis\/[0-9a-f-]{36}$/);
   await expect(page.locator("body")).not.toContainText("Une erreur est survenue");
   await expect(page.locator("body")).toContainText("Devis navigateur audit");
+  const quoteInfo = page.getByRole("region", { name: "Informations générales du devis" });
+  await expect(quoteInfo.getByText("30 jours", { exact: true })).toBeVisible();
+  await quoteInfo.getByRole("button", { name: "Modifier", exact: true }).click();
+  await quoteInfo.getByLabel("Conditions de règlement").selectOption("60 jours date de facture");
+  await quoteInfo.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(quoteInfo.getByText("60 jours date de facture", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(quoteInfo.getByText("60 jours date de facture", { exact: true })).toBeVisible();
   const commercial = await (await page.request.get("/api/desktop/commercial")).json();
   const current = commercial.payload.cases.find(
     (item: { id: string }) => item.id === affair.focusCaseId,

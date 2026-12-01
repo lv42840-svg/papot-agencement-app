@@ -74,7 +74,7 @@ export function createPostgresClientsRepository(pool: Pool = getServerDbPool()):
         const source = rowsToPayload(rows);
         const versions = new Map(rows.map((row) => [row.id, row.version]));
         // Pennylane owns client creation and identity once the integration is enabled.
-        // Operational-only fields (local notes, contacts, VAT preference) stay editable.
+        // PAPOT fields (notes, contacts, VAT and payment terms) stay editable.
         if (pennylaneEnabled()) {
           // A commercial lead needs a local provisional identity before the customer
           // is formally created in Pennylane. Only the internal commercial caller can
@@ -101,7 +101,6 @@ export function createPostgresClientsRepository(pool: Pool = getServerDbPool()):
                 "phone",
                 "email",
                 "siret",
-                "paymentTerms",
               ] as const;
               if (
                 sourceKeys.some((key) => old[key] !== input[key]) ||

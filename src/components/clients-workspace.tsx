@@ -1,5 +1,7 @@
 "use client";
 
+import { PAYMENT_TERM_OPTIONS } from "@/lib/clients/payment-terms";
+
 import {
   Archive,
   ArchiveRestore,
@@ -69,21 +71,6 @@ const typeLabels: Record<ClientType, string> = {
   COLLECTIVITE: "Collectivité",
   AUTRE: "Autre",
 };
-
-const paymentTermsOptions = [
-  "Comptant",
-  "À réception de facture",
-  "30 jours date de facture",
-  "30 jours fin de mois",
-  "45 jours date de facture",
-  "45 jours fin de mois",
-  "60 jours date de facture",
-  "60 jours fin de mois",
-] as const;
-
-function isPresetPaymentTerm(value: string): boolean {
-  return paymentTermsOptions.includes(value as (typeof paymentTermsOptions)[number]);
-}
 
 const errorMessages: Record<string, string> = {
   MODULE_FORBIDDEN: "Vous n’avez pas accès au fichier clients.",
@@ -352,7 +339,13 @@ export function ClientsWorkspace() {
     }
     if (mode === "edit" && selectedClient) {
       await mutate(
-        { action: "update", clientId: selectedClient.id, ...fields },
+        {
+          action: "update",
+          clientId: selectedClient.id,
+          ...fields,
+          paymentTerms:
+            draft.paymentTerms === selectedClient.paymentTerms ? undefined : draft.paymentTerms,
+        },
         "Fiche client enregistrée.",
       );
     }
@@ -697,7 +690,10 @@ export function ClientsWorkspace() {
               <div className="clientsSection clientsPaymentSection">
                 <h3>Conditions de règlement</h3>
                 <p className="muted">
-                  Cette valeur servira de référence pour les futurs devis et factures du client.
+                  Cette valeur sert de référence pour les futurs devis et factures du client.
+                  {selectedClient?.pennylaneId
+                    ? " Le réglage modifié ici reste dans PAPOT, même après synchronisation."
+                    : ""}
                 </p>
                 <div className="clientsFormGrid">
                   <label className="clientsField">
@@ -705,15 +701,16 @@ export function ClientsWorkspace() {
                     <select
                       value={draft.paymentTerms}
                       onChange={(event) => updateDraft("paymentTerms", event.target.value)}
-                      disabled={!identityEditable}
+                      disabled={!editable}
                     >
                       <option value="">À définir</option>
-                      {paymentTermsOptions.map((option) => (
+                      {PAYMENT_TERM_OPTIONS.map((option) => (
                         <option key={option} value={option}>
                           {option}
                         </option>
                       ))}
-                      {draft.paymentTerms && !isPresetPaymentTerm(draft.paymentTerms) ? (
+                      {draft.paymentTerms &&
+                      !PAYMENT_TERM_OPTIONS.some((option) => option === draft.paymentTerms) ? (
                         <option value={draft.paymentTerms}>{draft.paymentTerms}</option>
                       ) : null}
                     </select>
