@@ -165,7 +165,7 @@ export function possibleClientMatches(
 
 /**
  * Pennylane is the master of business identity. PAPOT retains local-only
- * notes, contacts, VAT preferences, archive state, UUID and history.
+ * notes, contacts, VAT preferences, payment overrides, archive state, UUID and history.
  */
 export function mergePennylaneIdentity(
   current: ClientRecord,
@@ -196,7 +196,9 @@ export function mergePennylaneIdentity(
     email: customer.fields.email || current.email,
     vatNumber: customer.fields.vatNumber || current.vatNumber,
     siret: customer.fields.siret || current.siret,
-    paymentTerms: customer.fields.paymentTerms || current.paymentTerms,
+    paymentTerms: current.paymentTermsLocalOverride
+      ? current.paymentTerms
+      : customer.fields.paymentTerms || current.paymentTerms,
     pennylaneId: customer.id,
     updatedAt: now.toISOString(),
     updatedByName: actor,

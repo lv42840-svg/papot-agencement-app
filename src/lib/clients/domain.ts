@@ -46,6 +46,8 @@ export const clientRecordSchema = z
     siret: z.union([z.literal(""), z.string().regex(/^\d{14}$/)]),
     vatNumber: z.string().trim().max(40).default(""),
     paymentTerms: z.string().trim().max(1000),
+    /** A deliberate PAPOT edit must survive inbound Pennylane refreshes. */
+    paymentTermsLocalOverride: z.literal(true).optional(),
     defaultVatRatePercent: vatRatePercentSchema.default(DEFAULT_VAT_RATE_PERCENT),
     notes: z.string().trim().max(4000),
     contacts: z.array(clientContactSchema).max(25),

@@ -57,6 +57,7 @@ export const clientsMutationSchema = z.discriminatedUnion("action", [
     action: z.literal("update"),
     clientId: z.string().uuid(),
     ...writableClientFields,
+    paymentTerms: writableClientFields.paymentTerms.removeDefault().optional(),
   }),
   z.object({
     action: z.literal("updateVat"),
@@ -119,7 +120,7 @@ function writableValues(input: WritableMutation, existing?: ClientRecord) {
     email: input.email,
     siret: input.siret,
     vatNumber: input.vatNumber ?? existing?.vatNumber ?? "",
-    paymentTerms: input.paymentTerms,
+    paymentTerms: input.paymentTerms ?? existing?.paymentTerms ?? "",
     defaultVatRatePercent:
       input.defaultVatRatePercent ?? existing?.defaultVatRatePercent ?? DEFAULT_VAT_RATE_PERCENT,
     notes: input.notes,
@@ -169,6 +170,11 @@ export function applyClientsMutation(
     const updated = parseBusinessClient({
       ...client,
       ...writableValues(input, client),
+      ...(client.pennylaneId &&
+      input.paymentTerms !== undefined &&
+      input.paymentTerms !== client.paymentTerms
+        ? { paymentTermsLocalOverride: true as const }
+        : {}),
       updatedAt: now,
       updatedByName: actor.displayName,
     });

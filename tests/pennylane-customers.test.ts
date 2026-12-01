@@ -4,6 +4,7 @@ import {
   normalizePennylaneCustomer,
   possibleClientMatches,
 } from "../src/lib/pennylane/customers";
+import { applyClientsMutation, clientsMutationSchema } from "../src/lib/clients/mutations";
 import type { ClientRecord } from "../src/lib/clients/domain";
 
 const provider = {
@@ -148,6 +149,37 @@ describe("import clients Pennylane en lecture seule", () => {
     expect(updated.defaultVatRatePercent).toBe(10);
     expect(updated.companyName).toBe("Entreprise Pralus");
     expect(updated.addressLine1).toBe("4 rue de la Gare");
+  });
+
+  it("conserve un réglage PAPOT explicite sur une fiche synchronisée, même après actualisation", () => {
+    const customer = normalizePennylaneCustomer(provider);
+    const linked = mergePennylaneIdentity(existing(), customer, "Nadia");
+    const payload = { schemaVersion: 1 as const, clients: [linked] };
+    const actor = { userId: "test", displayName: "Nadia" };
+    const edit = (paymentTerms?: string) =>
+      clientsMutationSchema.parse({
+        ...linked,
+        action: "update",
+        clientId: linked.id,
+        paymentTerms,
+      });
+    const untouched = applyClientsMutation(payload, edit(), actor).payload.clients[0];
+    const changedProvider = normalizePennylaneCustomer({
+      ...provider,
+      payment_conditions: "60_days",
+    });
+    expect(untouched.paymentTermsLocalOverride).toBeUndefined();
+    expect(mergePennylaneIdentity(untouched, changedProvider, "Nadia").paymentTerms).toBe(
+      "60 jours date de facture",
+    );
+
+    for (const paymentTerms of ["45 jours fin de mois", ""]) {
+      const updated = applyClientsMutation(payload, edit(paymentTerms), actor).payload.clients[0];
+      expect(updated.paymentTermsLocalOverride).toBe(true);
+      expect(mergePennylaneIdentity(updated, changedProvider, "Nadia").paymentTerms).toBe(
+        paymentTerms,
+      );
+    }
   });
 
   it("refuse une association avec des identités déjà contradictoires", () => {

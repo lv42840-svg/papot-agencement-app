@@ -229,7 +229,12 @@ export function QuoteGeneralInfoEditor({
           </div>
           <div className="quoteGeneralValue">
             <span>Conditions de règlement</span>
-            <strong>{quote.model.paymentTerms}</strong>
+            <strong>{quote.model.paymentTerms || "À définir"}</strong>
+            {!invoice && canWrite && quote.status === "SENT" ? (
+              <small>
+                Pour changer le règlement sans altérer le devis envoyé, crée une nouvelle version.
+              </small>
+            ) : null}
           </div>
         </div>
       )}
