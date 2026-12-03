@@ -7,11 +7,10 @@ const preload = readFileSync(new URL("../desktop/preload.cjs", import.meta.url),
 const desktopTypes = readFileSync(new URL("../src/types/desktop.d.ts", import.meta.url), "utf8");
 
 describe("quote Outlook desktop wiring", () => {
-  it("prend d'abord l'email du contact de l'affaire puis retombe sur le client", () => {
-    expect(page).toContain("affair?.contactEmail?.trim()");
-    expect(page).toContain("primaryContact?.email.trim()");
-    expect(page).toContain("client?.email.trim()");
-    expect(page).toContain("recipientEmail={recipientEmail}");
+  it("utilise le destinataire résolu avant de préparer le mail", () => {
+    expect(page).toContain("resolveQuoteRecipient(client, affair)");
+    expect(page).toContain("recipientEmail={recipient.email}");
+    expect(page).toContain("recipientName={recipient.name}");
   });
 
   it("n'expose au renderer qu'une action Outlook dédiée", () => {

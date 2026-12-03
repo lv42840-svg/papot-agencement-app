@@ -188,6 +188,20 @@ describe("quote document data mapping", () => {
     });
   });
 
+  it("privilégie le contact de l’affaire liée, puis le contact principal et la fiche client", () => {
+    const client = makeClient();
+    const affair = makeCommercialCase();
+    expect(
+      resolveQuoteRecipient(client, { ...affair, contactEmail: "affaire@example.test" }),
+    ).toEqual({ email: "affaire@example.test", name: "Alice Martin" });
+    expect(resolveQuoteRecipient(client, { ...affair, contactEmail: null }).email).toBe(
+      "alice@example.com",
+    );
+    expect(
+      resolveQuoteRecipient({ ...client, contacts: [] }, { ...affair, contactEmail: null }).email,
+    ).toBe("client@example.com");
+  });
+
   it("prépare le document au nom du nouveau client sans reprendre le contact commercial d’origine", () => {
     const payloads = makePayloads();
     const newAffairId = "66666666-6666-4666-8666-666666666666";
