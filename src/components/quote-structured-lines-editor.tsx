@@ -12,6 +12,8 @@ import {
 } from "react";
 import {
   Check,
+  ClipboardCopy,
+  ClipboardPaste,
   Copy,
   ImagePlus,
   LockKeyhole,
@@ -178,30 +180,30 @@ function formFromLibraryComponent(component: LibraryComponent): OuvrageComponent
   };
 }
 
+function formFromStoredComponent(component: QuoteOuvrageComponent): OuvrageComponentForm {
+  const costPriceCents = quoteOuvrageComponentCostPriceCents(component);
+  return {
+    key: component.id,
+    id: component.id,
+    description: component.description,
+    unit: component.unit,
+    activity: component.activity ?? component.librarySource?.component.activity,
+    quantityInput: component.quantityFormula ?? String(component.quantity).replace(".", ","),
+    costPriceEuros: costPriceCents === null ? "" : centsToInput(costPriceCents),
+    marginPercentInput:
+      costPriceCents === null
+        ? ""
+        : quoteMarginToInput(
+            calculateQuoteMarginFromSalePrice(costPriceCents, component.unitPriceCents),
+          ),
+    unitPriceEuros: centsToInput(component.unitPriceCents),
+    pricingDriver: "SALE_PRICE",
+  };
+}
+
 function formsFromLine(line: QuoteLine): OuvrageComponentForm[] {
   const lineComponents = line.components ?? [];
-  if (lineComponents.length > 0) {
-    return lineComponents.map((component) => {
-      const costPriceCents = quoteOuvrageComponentCostPriceCents(component);
-      return {
-        key: component.id,
-        id: component.id,
-        description: component.description,
-        unit: component.unit,
-        activity: component.activity ?? component.librarySource?.component.activity,
-        quantityInput: component.quantityFormula ?? String(component.quantity).replace(".", ","),
-        costPriceEuros: costPriceCents === null ? "" : centsToInput(costPriceCents),
-        marginPercentInput:
-          costPriceCents === null
-            ? ""
-            : quoteMarginToInput(
-                calculateQuoteMarginFromSalePrice(costPriceCents, component.unitPriceCents),
-              ),
-        unitPriceEuros: centsToInput(component.unitPriceCents),
-        pricingDriver: "SALE_PRICE",
-      };
-    });
-  }
+  if (lineComponents.length > 0) return lineComponents.map(formFromStoredComponent);
 
   return [
     {
@@ -422,6 +424,12 @@ export function QuoteStructuredLinesEditor({
   const [unit, setUnit] = useState("u");
   const [quantityInput, setQuantityInput] = useState("1");
   const [components, setComponents] = useState<OuvrageComponentForm[]>([newComponentForm()]);
+  const [copiedComponent, setCopiedComponent] = useState<{
+    quoteId: string;
+    component: OuvrageComponentForm;
+  } | null>(null);
+  const componentToPaste =
+    copiedComponent && copiedComponent.quoteId === quote?.id ? copiedComponent.component : null;
   const [priceForced, setPriceForced] = useState(false);
   const [forcedUnitPriceEuros, setForcedUnitPriceEuros] = useState("0,00");
   const [forcedMarginPercentInput, setForcedMarginPercentInput] = useState("");
@@ -557,6 +565,7 @@ export function QuoteStructuredLinesEditor({
 
   useEffect(() => {
     setFormOpen(false);
+    setCopiedComponent(null);
     setEditingLineId(null);
     setHeadingEditor(null);
     setDuplicatingLineId(null);
@@ -1256,6 +1265,40 @@ export function QuoteStructuredLinesEditor({
     return classes.length > 0 ? ` ${classes.join(" ")}` : "";
   }
 
+  function copyComponent(component: OuvrageComponentForm) {
+    if (!quote || !editable || saving || !component.description.trim()) return;
+    setCopiedComponent({ quoteId: quote.id, component: { ...component } });
+    setNotice("Élément copié. Ouvre l’ouvrage de destination et clique sur « Coller ».");
+  }
+
+  function pasteComponent() {
+    if (!editable || saving || !componentToPaste) return;
+    // Keep the quote's values without re-reading or updating the library.
+    const element = {
+      ...componentToPaste,
+      key: globalThis.crypto.randomUUID(),
+      id: undefined,
+      libraryComponentId: undefined,
+    };
+    setComponents((current) => {
+      if (current.length >= 200) return current;
+      if (
+        current.length === 1 &&
+        !editingLineId &&
+        !current[0].description.trim() &&
+        !current[0].costPriceEuros.trim() &&
+        current[0].quantityInput === "1" &&
+        current[0].unit === "u" &&
+        current[0].unitPriceEuros === "0,00" &&
+        current[0].marginPercentInput === "0"
+      ) {
+        return [element];
+      }
+      return [...current, element];
+    });
+    setLibraryPickerOpen(false);
+  }
+
   function duplicateComponent(index: number) {
     setComponents((current) =>
       duplicateQuoteComponent(current, index, () => globalThis.crypto.randomUUID()),
@@ -1559,16 +1602,28 @@ export function QuoteStructuredLinesEditor({
           <span>{formatMoney(Math.round(component.quantity * component.unitPriceCents))}</span>
           <div className="quoteRowActions">
             {editable ? (
-              <button
-                type="button"
-                className="miniLibraryButton"
-                onClick={() => void addComponentToLibrary(component)}
-                disabled={librarySavingLineId !== null || librarySavingComponentId !== null}
-                aria-label={`Ajouter ou mettre à jour ${component.description} dans la Bibliothèque`}
-                title="Ajouter à la Bibliothèque ou mettre à jour le composant lié"
-              >
-                {librarySavingComponentId === component.id ? "…" : "+B"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="miniActionButton"
+                  onClick={() => copyComponent(formFromStoredComponent(component))}
+                  disabled={saving}
+                  aria-label={`Copier l’élément ${component.description}`}
+                  title="Copier l’élément"
+                >
+                  <Copy size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="miniLibraryButton"
+                  onClick={() => void addComponentToLibrary(component)}
+                  disabled={librarySavingLineId !== null || librarySavingComponentId !== null}
+                  aria-label={`Ajouter ou mettre à jour ${component.description} dans la Bibliothèque`}
+                  title="Ajouter à la Bibliothèque ou mettre à jour le composant lié"
+                >
+                  {librarySavingComponentId === component.id ? "…" : "+B"}
+                </button>
+              </>
             ) : null}
           </div>
         </div>
@@ -1880,6 +1935,18 @@ export function QuoteStructuredLinesEditor({
               >
                 +B
               </button>
+              {componentToPaste ? (
+                <button
+                  type="button"
+                  className="miniLibraryButton quotePasteComponent"
+                  onClick={pasteComponent}
+                  disabled={saving || components.length >= 200}
+                  aria-label={`Coller l’élément ${componentToPaste.description}`}
+                  title={components.length >= 200 ? "Limite de 200 éléments atteinte" : undefined}
+                >
+                  <ClipboardPaste size={13} aria-hidden="true" /> Coller
+                </button>
+              ) : null}
             </div>
             <span>Qté</span>
             <span>Unité</span>
@@ -1965,6 +2032,16 @@ export function QuoteStructuredLinesEditor({
                 />
                 <strong>{total === null ? "—" : formatMoney(total)}</strong>
                 <div className="quoteComponentActions">
+                  <button
+                    type="button"
+                    className="miniActionButton"
+                    onClick={() => copyComponent(component)}
+                    disabled={saving || !component.description.trim()}
+                    aria-label={`Copier l’élément ${index + 1}`}
+                    title="Copier l’élément pour le coller dans un autre ouvrage"
+                  >
+                    <ClipboardCopy size={13} aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     className="miniActionButton"
@@ -2738,7 +2815,7 @@ export function QuoteStructuredLinesEditor({
         .quoteComponentsHeader,
         .quoteComponentRow {
           display: grid;
-          grid-template-columns: minmax(220px, 1fr) 76px 64px 100px 78px 100px 100px 70px;
+          grid-template-columns: minmax(220px, 1fr) 76px 64px 100px 78px 100px 100px 90px;
           gap: 8px;
           align-items: center;
           padding: 7px 10px;
@@ -2759,6 +2836,15 @@ export function QuoteStructuredLinesEditor({
         }
         .quoteComponentTitleActions {
           gap: 5px;
+        }
+        .miniLibraryButton.quotePasteComponent {
+          display: inline-flex;
+          gap: 4px;
+          align-items: center;
+        }
+        .quotePasteComponent:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
         }
         .quoteComponentActions {
           justify-content: flex-end;
