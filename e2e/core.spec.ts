@@ -217,6 +217,65 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await expect(quoteInfo.getByText("60 jours date de facture", { exact: true })).toBeVisible();
   await page.reload();
   await expect(quoteInfo.getByText("60 jours date de facture", { exact: true })).toBeVisible();
+  const quoteId = page.url().split("/").at(-1);
+  const readQuote = async () => {
+    const data = await (await page.request.get("/api/desktop/quotes")).json();
+    return data.payload.quotes.find((quote: { id: string }) => quote.id === quoteId);
+  };
+  const seedOuvrage = async (
+    description: string,
+    component: { description: string; quantityInput: string },
+  ) => {
+    const quote = await readQuote();
+    const response = await page.request.post("/api/desktop/quotes", {
+      headers: { "If-Match": `"${quote.updatedAt}"` },
+      data: {
+        action: "upsertOuvrage",
+        quoteId,
+        description,
+        quantityInput: "1",
+        components: [{ ...component, unit: "m", costPriceCents: 320, unitPriceCents: 550 }],
+      },
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  await seedOuvrage("Meuble source", { description: "Tasseau chêne", quantityInput: "2*3" });
+  await seedOuvrage("Meuble destination", { description: "Panneau", quantityInput: "1" });
+  await page.reload();
+  await page.getByRole("button", { name: "Copier l’élément Tasseau chêne" }).click();
+  await expect(page.getByText(/Élément copié/)).toBeVisible();
+  await page.getByRole("button", { name: "Modifier Meuble destination" }).click();
+  await ouvrage.getByRole("button", { name: "Coller l’élément Tasseau chêne" }).click();
+  await expect(ouvrage.getByLabel("Désignation composant 1")).toHaveValue("Panneau");
+  await expect(ouvrage.getByLabel("Désignation composant 2")).toHaveValue("Tasseau chêne");
+  await expect(ouvrage.getByLabel("Quantité composant 2")).toHaveValue(/2.*3/);
+  await expect(ouvrage.getByLabel("Unité composant 2")).toHaveValue("m");
+  await expect(ouvrage.getByLabel("Coût composant 2")).toHaveValue("3,20");
+  await expect(ouvrage.getByLabel("Prix vente composant 2")).toHaveValue("5,50");
+  await ouvrage.getByLabel("Quantité composant 2").fill("4*3");
+  await ouvrage.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(ouvrage).toHaveCount(0);
+  await expect(page.getByText("Tasseau chêne", { exact: true })).toHaveCount(2);
+  await page.reload();
+  await expect(page.getByText("Tasseau chêne", { exact: true })).toHaveCount(2);
+  const savedQuote = await readQuote();
+  const source = savedQuote.model.items.find(
+    (item: { description?: string }) => item.description === "Meuble source",
+  );
+  const destination = savedQuote.model.items.find(
+    (item: { description?: string }) => item.description === "Meuble destination",
+  );
+  expect(source.components).toHaveLength(1);
+  expect(source.components[0]).toMatchObject({ quantity: 6 });
+  expect(destination.components).toHaveLength(2);
+  expect(destination.components[1]).toMatchObject({
+    description: "Tasseau chêne",
+    quantity: 12,
+    unit: "m",
+    costPriceCents: 320,
+    unitPriceCents: 550,
+  });
+  expect(destination.components[1].id).not.toBe(source.components[0].id);
   const commercial = await (await page.request.get("/api/desktop/commercial")).json();
   const current = commercial.payload.cases.find(
     (item: { id: string }) => item.id === affair.focusCaseId,
