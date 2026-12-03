@@ -294,6 +294,83 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   expect(repeated.focusChantierId).toBe(first.focusChantierId);
   await page.goto(`/chantiers/${first.focusChantierId}`);
   await expect(page.locator("body")).toContainText("Affaire audit");
+  const individual = await post("/api/desktop/clients", {
+    action: "create",
+    type: "PARTICULIER",
+    firstName: "Camille",
+    lastName: "Test Destinataire",
+    addressLine1: "2 rue du Destinataire",
+    postalCode: "42000",
+    city: "Saint-Étienne",
+    email: "particulier@example.test",
+    paymentTerms: "À réception de facture",
+  });
+  const newCompany = await post("/api/desktop/clients", {
+    action: "create",
+    type: "ENTREPRISE",
+    companyName: "Société destinataire",
+    addressLine1: "3 rue du Destinataire",
+    postalCode: "75001",
+    city: "Paris",
+    siret: "98765432109876",
+    email: "societe@example.test",
+    paymentTerms: "15 jours date de facture",
+  });
+  for (const [target, search, paymentTerms] of [
+    [individual, "Camille", "À réception de facture"],
+    [newCompany, "Société destinataire", "15 jours date de facture"],
+  ] as const) {
+    await page.goto(`/chantiers/${first.focusChantierId}`);
+    await page.getByRole("button", { name: /^Devis/ }).click();
+    await page.getByRole("link", { name: /Ouvrir le devis : Devis navigateur audit/ }).click();
+    await expect(page).toHaveURL(`/devis/${quoteId}`);
+    await page.getByRole("button", { name: "Dupliquer", exact: true }).click();
+    const picker = page.getByRole("form", { name: "Dupliquer le devis" });
+    await expect(picker.getByLabel("Client du nouveau devis")).toHaveValue(client.focusClientId);
+    await picker.getByLabel("Rechercher un client").fill(search);
+    await picker.getByLabel("Client du nouveau devis").selectOption(target.focusClientId);
+    await expect(picker.getByText(/Une nouvelle affaire sera créée/)).toBeVisible();
+    const request = page.waitForRequest(
+      (req) => req.url().endsWith(`/quotes/${quoteId}/lifecycle`) && req.method() === "POST",
+    );
+    await picker.getByRole("button", { name: "Créer le brouillon" }).click();
+    await expect(page).not.toHaveURL(`/devis/${quoteId}`);
+    await expect(quoteInfo.getByText(paymentTerms, { exact: true })).toBeVisible();
+    await expect(quoteInfo.getByText(new RegExp(search))).toBeVisible();
+    const copiedQuoteId = page.url().split("/").at(-1);
+    const snapshots = await (await page.request.get("/api/desktop/quotes")).json();
+    const copy = snapshots.payload.quotes.find((item: { id: string }) => item.id === copiedQuoteId);
+    expect(copy).toMatchObject({
+      status: "DRAFT",
+      finalPdf: null,
+      sentAt: null,
+      model: { clientId: target.focusClientId, paymentTerms, items: savedQuote.model.items },
+    });
+    expect(copy.commercialCaseId).not.toBe(current.id);
+    expect(await readQuote()).toEqual(savedQuote);
+    const duplicateRequest = await request;
+    const retry = await page.request.post(duplicateRequest.url(), {
+      headers: { "If-Match": duplicateRequest.headers()["if-match"] },
+      data: duplicateRequest.postDataJSON(),
+    });
+    expect(retry.ok(), await retry.text()).toBeTruthy();
+    expect((await retry.json()).focusQuoteId).toBe(copiedQuoteId);
+    const after = await (await page.request.get("/api/desktop/commercial")).json();
+    const targetAffair = after.payload.cases.find(
+      (item: { id: string }) => item.id === copy.commercialCaseId,
+    );
+    expect(targetAffair).toMatchObject({
+      clientId: target.focusClientId,
+      contactEmail: null,
+      contactName: null,
+      status: "CHIFFRAGE",
+      retainedQuoteIds: [],
+      siteAddressOverride: { addressLine1: "1 rue du Test" },
+    });
+    expect(
+      after.payload.cases.find((item: { id: string }) => item.id === current.id),
+    ).toMatchObject({ status: "CONFIRMED", clientId: client.focusClientId });
+  }
   // A chantier from an affaire without a retained quote opens the same editor.
   // The full preparation, money and approval path was exercised above.
   await page.goto("/facturation");

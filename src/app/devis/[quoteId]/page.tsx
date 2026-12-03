@@ -4,10 +4,12 @@ import { QuoteDirectEditor } from "@/components/quote-direct-editor";
 import { createClientsRepository } from "@/lib/clients/create-repository";
 import { clientDisplayName } from "@/lib/clients/domain";
 import { PAYMENT_TERM_OPTIONS } from "@/lib/clients/payment-terms";
+import { isCommercialActive } from "@/lib/commercial/domain";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { requireModuleRequestContext } from "@/lib/desktop/request-context";
 import { createQuoteEmailSettingsRepository } from "@/lib/quote-email-settings/create-repository";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { resolveQuoteRecipient } from "@/lib/quotes/recipient";
 import { quoteContractSelectionState } from "@/lib/quotes/retention";
 
 export const dynamic = "force-dynamic";
@@ -33,15 +35,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
     ? `${affair.name}${affair.siteLabel ? ` · ${affair.siteLabel}` : ""}`
     : "Affaire introuvable";
   const clientName = client ? clientDisplayName(client) : "Client introuvable";
-  const primaryContact =
-    client?.contacts.find((contact) => contact.id === affair?.primaryContactId) ??
-    client?.contacts.find((contact) => contact.isPrimary) ??
-    null;
-  const recipientEmail =
-    affair?.contactEmail?.trim() || primaryContact?.email.trim() || client?.email.trim() || "";
-  const recipientName =
-    affair?.contactName?.trim() ||
-    [primaryContact?.firstName, primaryContact?.lastName].filter(Boolean).join(" ").trim();
+  const recipient = resolveQuoteRecipient(client, affair);
   const contractState = quoteContractSelectionState(quote, affair);
   const paymentTermOptions = Array.from(
     new Set(
@@ -59,11 +53,25 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
         canWrite={context.moduleAccess.canWrite}
         clientName={clientName}
         affairName={affairName}
-        recipientEmail={recipientEmail}
-        recipientName={recipientName}
+        recipientEmail={recipient.email}
+        recipientName={recipient.name}
         emailSettings={emailSettings}
         paymentTermOptions={paymentTermOptions}
         contractState={contractState}
+        duplicationClients={
+          context.moduleAccess.canWrite
+            ? clients.clients
+                .filter((item) => !item.isArchived)
+                .map((item) => ({
+                  id: item.id,
+                  name: clientDisplayName(item),
+                  type: item.type,
+                  location: [item.postalCode, item.city].filter(Boolean).join(" "),
+                }))
+            : []
+        }
+        currentAffairClientId={affair?.clientId ?? null}
+        currentAffairIsActive={Boolean(affair && isCommercialActive(affair))}
       />
     </DesktopAppShell>
   );

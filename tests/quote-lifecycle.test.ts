@@ -129,6 +129,47 @@ describe("quote lifecycle", () => {
     expect(variant).toMatchObject({ variantName: "Variante A", version: 1, status: "DRAFT" });
   });
 
+  it.each(["ACCEPTED", "SUPERSEDED"] as const)(
+    "repart d’un devis %s sans reprendre le PDF, le client ni les dates de travaux",
+    (status) => {
+      const source = draft();
+      const original = source.quotes[0];
+      original.status = status;
+      original.finalPdf = finalPdf();
+      original.workSchedule.startDate = "2026-09-20";
+      original.workSchedule.duration = "ancienne durée";
+      const otherAffair = "66666666-6666-4666-8666-666666666666";
+      const otherClient = "77777777-7777-4777-8777-777777777777";
+      const draftId = "88888888-8888-4888-8888-888888888888";
+      const copy = duplicateQuote(source, original.id, actor, new Date("2026-12-03T23:15:00Z"), {
+        commercialCaseId: otherAffair,
+        clientId: otherClient,
+        paymentTerms: "À réception de facture",
+        draftId,
+      });
+      expect(copy.payload.quotes[0]).toEqual(original);
+      expect(copy.payload.quotes[1]).toMatchObject({
+        id: draftId,
+        commercialCaseId: otherAffair,
+        status: "DRAFT",
+        finalPdf: null,
+        sentAt: null,
+        followUpDate: null,
+        internalNotes: "",
+        pricingConfig: original.pricingConfig,
+        taxConfig: original.taxConfig,
+        workSchedule: { startDate: null, duration: "", endDate: null },
+        model: {
+          id: draftId,
+          clientId: otherClient,
+          issueDate: "2026-12-04",
+          paymentTerms: "À réception de facture",
+          items: original.model.items,
+        },
+      });
+    },
+  );
+
   it("duplique dans une copie independante nommee sans texte libre", () => {
     const source = draft();
     const result = duplicateQuote(source, source.quotes[0].id, actor);
