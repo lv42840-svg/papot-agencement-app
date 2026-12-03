@@ -43,6 +43,8 @@ import type {
   CommercialPayload,
 } from "@/lib/commercial/domain";
 import type { ChantierPlanningCloseWarning } from "@/lib/planning/domain";
+import { quoteHref } from "@/lib/quotes/navigation";
+import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
 import type { NativeQuotesPayload } from "@/lib/quotes/store";
 
 type ChantiersSnapshot = {
@@ -81,6 +83,7 @@ type ChantierTab =
   | "client"
   | "lifecycle"
   | "follow"
+  | "quotes"
   | "documents"
   | "capacity"
   | "profitability"
@@ -312,6 +315,10 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
     );
   }
 
+  const chantierQuotes =
+    quotesSnapshot?.payload.quotes.filter(
+      (quote) => quote.commercialCaseId === chantier.sourceCommercialCaseId,
+    ) ?? [];
   const tabs: Array<{
     id: ChantierTab;
     label: string;
@@ -321,6 +328,9 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
     { id: "client", label: "Client", icon: BriefcaseBusiness },
     { id: "lifecycle", label: "Cycle de vie", icon: RotateCcw },
     { id: "follow", label: "Suivi chantier", icon: Clock3 },
+    ...(quotesSnapshot
+      ? [{ id: "quotes" as const, label: "Devis", icon: FileText, badge: chantierQuotes.length }]
+      : []),
     {
       id: "documents",
       label: "Documents",
@@ -441,6 +451,44 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
             mutate={mutate}
             mutateCommercial={mutateCommercial}
           />
+        ) : null}
+        {activeTab === "quotes" ? (
+          <section className="chantierCard">
+            <div className="chantierSectionTitle">
+              <FileText size={17} /> Devis du chantier
+            </div>
+            {chantierQuotes.length ? (
+              <div className="chantierDocuments">
+                {[...chantierQuotes]
+                  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                  .map((quote) => (
+                    <div key={quote.id} className="chantierDocumentRow">
+                      <div className="chantierDocumentMeta">
+                        <strong>{quote.model.subject}</strong>
+                        <small>
+                          {[
+                            quote.finalPdf?.quoteNumber,
+                            `${quote.variantName} V${quote.version}`,
+                            quoteDocumentStatusLabel(quote.status),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      </div>
+                      <Link
+                        href={quoteHref(quote.id)}
+                        className="secondaryButton"
+                        aria-label={`Ouvrir le devis : ${quote.model.subject}, ${quote.variantName} V${quote.version}`}
+                      >
+                        Ouvrir le devis
+                      </Link>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
+            )}
+          </section>
         ) : null}
         {activeTab === "documents" ? (
           <DocumentsTab chantier={chantier} commercialCase={commercialCase} />

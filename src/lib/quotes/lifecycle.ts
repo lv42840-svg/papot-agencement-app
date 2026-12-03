@@ -1,3 +1,4 @@
+import { commercialParisDateKey } from "../commercial/domain";
 import {
   nativeQuoteRecordSchema,
   parseNativeQuotesPayload,
@@ -44,8 +45,8 @@ function cloneAsDraft(
   now: Date,
   variantName: string,
   version: number,
+  id = globalThis.crypto.randomUUID() as string,
 ): NativeQuoteRecord {
-  const id = globalThis.crypto.randomUUID();
   const timestamp = now.toISOString();
   return nativeQuoteRecordSchema.parse({
     ...structuredClone(source),
@@ -92,9 +93,13 @@ function nextAutomaticVariantName(payload: NativeQuotesPayload, commercialCaseId
   throw new Error("QUOTE_VARIANT_NAME_UNAVAILABLE");
 }
 
-function nextDuplicateVariantName(payload: NativeQuotesPayload, source: NativeQuoteRecord): string {
+function nextDuplicateVariantName(
+  payload: NativeQuotesPayload,
+  source: NativeQuoteRecord,
+  commercialCaseId: string,
+): string {
   const existing = payload.quotes
-    .filter((quote) => quote.commercialCaseId === source.commercialCaseId)
+    .filter((quote) => quote.commercialCaseId === commercialCaseId)
     .map((quote) => quote.variantName);
   const root = `Copie de ${source.variantName}`.slice(0, 110).trim();
   if (!existing.some((name) => sameVariant(name, root))) return root;
@@ -160,12 +165,34 @@ export function duplicateQuote(
   quoteId: string,
   actor: QuoteLifecycleActor,
   now: Date = new Date(),
+  destination?: {
+    commercialCaseId: string;
+    clientId: string;
+    paymentTerms?: string;
+    draftId: string;
+  },
 ): QuoteLifecycleResult {
   const payload = structuredClone(parseNativeQuotesPayload(sourcePayload));
   const source = findQuote(payload, quoteId);
-  assertCurrentSource(payload, source);
-  const variantName = nextDuplicateVariantName(payload, source);
-  const next = cloneAsDraft(source, actor, now, variantName, 1);
+  const commercialCaseId = destination?.commercialCaseId ?? source.commercialCaseId;
+  const variantName = nextDuplicateVariantName(payload, source, commercialCaseId);
+  const draft = cloneAsDraft(source, actor, now, variantName, 1, destination?.draftId);
+  const isNewAffair = commercialCaseId !== source.commercialCaseId;
+  const next = nativeQuoteRecordSchema.parse({
+    ...draft,
+    commercialCaseId,
+    quoteKind: isNewAffair ? "STANDARD" : draft.quoteKind,
+    internalNotes: isNewAffair ? "" : draft.internalNotes,
+    workSchedule: isNewAffair
+      ? { startDate: null, duration: "", endDate: null }
+      : draft.workSchedule,
+    model: {
+      ...draft.model,
+      issueDate: commercialParisDateKey(now),
+      clientId: destination?.clientId ?? draft.model.clientId,
+      paymentTerms: destination?.paymentTerms ?? draft.model.paymentTerms,
+    },
+  });
   payload.quotes.push(next);
   return { payload: parseNativeQuotesPayload(payload), focusQuoteId: next.id };
 }

@@ -2,9 +2,24 @@
 
 import { Copy, GitBranch, History, Trash2 } from "lucide-react";
 import { useState } from "react";
+import type { ClientType } from "@/lib/clients/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
 import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
+
+export type QuoteDuplicationClient = {
+  id: string;
+  name: string;
+  type: ClientType;
+  location: string;
+};
+
+const CLIENT_TYPE_LABELS: Record<ClientType, string> = {
+  PARTICULIER: "Particulier",
+  ENTREPRISE: "Entreprise",
+  COLLECTIVITE: "Collectivité",
+  AUTRE: "Autre",
+};
 
 type LifecycleAction = "createVersion" | "createVariant" | "duplicateQuote";
 
@@ -23,6 +38,10 @@ function errorLabel(code: string): string {
   if (code === "QUOTE_VERSION_SOURCE_CLOSED") {
     return "Un devis accepté ou annulé ne peut pas être remplacé par une nouvelle version.";
   }
+  if (code === "SPECIAL_PERMISSION_FORBIDDEN")
+    return "Ton profil ne permet pas de créer une affaire pour cette copie.";
+  if (code === "QUOTE_CLIENT_UNAVAILABLE")
+    return "Ce client n’est plus disponible. Recharge le devis et sélectionne un autre client.";
   if (code === "MODULE_FORBIDDEN") return "Ton profil n’autorise pas la modification des devis.";
   return "La nouvelle copie du devis n’a pas pu être créée.";
 }
@@ -30,16 +49,45 @@ function errorLabel(code: string): string {
 export function QuoteLifecycleActions({
   quote,
   canWrite,
+  clients,
+  currentAffairClientId,
+  currentAffairIsActive,
 }: {
   quote: NativeQuoteRecord;
   canWrite: boolean;
+  clients: QuoteDuplicationClient[];
+  currentAffairClientId: string | null;
+  currentAffairIsActive: boolean;
 }) {
   const [working, setWorking] = useState<LifecycleAction | "deleteDraft" | null>(null);
   const [error, setError] = useState("");
   const isPrevious = quote.status === "SUPERSEDED";
+  const [duplication, setDuplication] = useState<{ clientId: string; draftId: string } | null>(
+    null,
+  );
+  const [query, setQuery] = useState("");
+  const displayedClients = clients.filter(
+    (client) =>
+      client.id === duplication?.clientId ||
+      `${client.name} ${client.location} ${CLIENT_TYPE_LABELS[client.type]}`
+        .toLocaleLowerCase("fr")
+        .includes(query.trim().toLocaleLowerCase("fr")),
+  );
+
+  function openDuplication() {
+    setError("");
+    setQuery("");
+    setDuplication({
+      clientId: clients.some((client) => client.id === quote.model.clientId)
+        ? quote.model.clientId
+        : "",
+      draftId: window.crypto.randomUUID(),
+    });
+  }
 
   async function run(action: LifecycleAction) {
-    if (!canWrite || working || isPrevious) return;
+    if (!canWrite || working || (isPrevious && action !== "duplicateQuote")) return;
+    if (action === "duplicateQuote" && !duplication?.clientId) return;
     setWorking(action);
     setError("");
     try {
@@ -49,7 +97,7 @@ export function QuoteLifecycleActions({
           "Content-Type": "application/json",
           ...quoteRevisionHeaders(quote.updatedAt),
         },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(action === "duplicateQuote" ? { action, ...duplication } : { action }),
       });
       const data = (await response.json()) as LifecycleResponse;
       if (!response.ok || !data.payload || !data.focusQuoteId) {
@@ -102,68 +150,48 @@ export function QuoteLifecycleActions({
     }
   }
 
-  if (isPrevious) {
-    return (
-      <div className="quoteLifecyclePrevious">
-        <History size={14} aria-hidden="true" />
-        <span>
-          <strong>Version précédente</strong>
-          Cette version est conservée en lecture seule. Ouvre la dernière version pour la modifier.
-        </span>
-        <style jsx>{`
-          .quoteLifecyclePrevious {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 10px 12px;
-            border: 1px solid #ddd8e4;
-            border-radius: 9px;
-            background: #f7f5f8;
-            color: #6f6875;
-            font-size: 11px;
-          }
-          .quoteLifecyclePrevious span {
-            display: grid;
-            gap: 2px;
-          }
-        `}</style>
-      </div>
-    );
-  }
-
   return (
     <div className="quoteLifecycleActions">
       <div className="quoteLifecycleIdentity">
         <strong>{quote.variantName}</strong>
-        <span>V{quote.version} · version courante</span>
+        <span>
+          V{quote.version} ·{" "}
+          {isPrevious ? "Version précédente en lecture seule" : "version courante"}
+        </span>
       </div>
       <div className="quoteLifecycleButtons">
+        {!isPrevious && (
+          <>
+            <button
+              className="secondaryButton"
+              type="button"
+              disabled={
+                !canWrite ||
+                Boolean(working) ||
+                quote.status === "ACCEPTED" ||
+                quote.status === "CANCELLED"
+              }
+              onClick={() => void run("createVersion")}
+            >
+              <History size={14} /> {working === "createVersion" ? "Création…" : "Nouvelle version"}
+            </button>
+            <button
+              className="secondaryButton"
+              type="button"
+              disabled={!canWrite || Boolean(working)}
+              onClick={() => void run("createVariant")}
+            >
+              <GitBranch size={14} />{" "}
+              {working === "createVariant" ? "Création…" : "Nouvelle variante"}
+            </button>
+          </>
+        )}
         <button
           className="secondaryButton"
           type="button"
-          disabled={
-            !canWrite ||
-            Boolean(working) ||
-            quote.status === "ACCEPTED" ||
-            quote.status === "CANCELLED"
-          }
-          onClick={() => void run("createVersion")}
-        >
-          <History size={14} /> {working === "createVersion" ? "Création…" : "Nouvelle version"}
-        </button>
-        <button
-          className="secondaryButton"
-          type="button"
-          disabled={!canWrite || Boolean(working)}
-          onClick={() => void run("createVariant")}
-        >
-          <GitBranch size={14} /> {working === "createVariant" ? "Création…" : "Nouvelle variante"}
-        </button>
-        <button
-          className="secondaryButton"
-          type="button"
-          disabled={!canWrite || Boolean(working)}
-          onClick={() => void run("duplicateQuote")}
+          disabled={!canWrite || Boolean(working) || clients.length === 0}
+          aria-expanded={Boolean(duplication)}
+          onClick={openDuplication}
         >
           <Copy size={14} /> {working === "duplicateQuote" ? "Duplication…" : "Dupliquer"}
         </button>
@@ -179,7 +207,78 @@ export function QuoteLifecycleActions({
           </button>
         ) : null}
       </div>
-      {error ? <div className="quoteLifecycleError">{error}</div> : null}
+      {duplication ? (
+        <form
+          className="quoteDuplicationForm"
+          aria-label="Dupliquer le devis"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run("duplicateQuote");
+          }}
+        >
+          <label>
+            Rechercher un client
+            <input value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <label>
+            Client du nouveau devis
+            <select
+              required
+              disabled={Boolean(working)}
+              value={duplication.clientId}
+              onChange={(event) =>
+                setDuplication({
+                  clientId: event.target.value,
+                  draftId: window.crypto.randomUUID(),
+                })
+              }
+            >
+              <option value="">Choisir un client</option>
+              {displayedClients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {[client.name, CLIENT_TYPE_LABELS[client.type], client.location]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>
+            {duplication.clientId &&
+            (!currentAffairIsActive ||
+              duplication.clientId !== currentAffairClientId ||
+              duplication.clientId !== quote.model.clientId)
+              ? "Une nouvelle affaire sera créée pour ce brouillon. Le chantier et le devis d’origine resteront inchangés."
+              : "Le devis d’origine restera inchangé."}{" "}
+            Vérifie la TVA et les conditions de règlement avant envoi.
+          </p>
+          <div className="quoteLifecycleButtons">
+            <button
+              type="button"
+              className="secondaryButton"
+              disabled={Boolean(working)}
+              onClick={() => {
+                setDuplication(null);
+                setError("");
+              }}
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              className="primaryButton"
+              disabled={Boolean(working) || !duplication.clientId}
+            >
+              Créer le brouillon
+            </button>
+          </div>
+        </form>
+      ) : null}
+      {error ? (
+        <div className="quoteLifecycleError" role="alert">
+          {error}
+        </div>
+      ) : null}
 
       <style jsx>{`
         .quoteLifecycleActions {
@@ -218,6 +317,29 @@ export function QuoteLifecycleActions({
         .quoteLifecycleButtons .quoteDeleteDraft {
           color: #9c3434;
           border-color: #e8bcbc;
+        }
+        .quoteDuplicationForm {
+          grid-column: 1 / -1;
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+          gap: 8px;
+        }
+        .quoteDuplicationForm label {
+          display: grid;
+          gap: 4px;
+        }
+        .quoteDuplicationForm input,
+        .quoteDuplicationForm select {
+          min-width: 0;
+          width: 100%;
+        }
+        .quoteDuplicationForm p,
+        .quoteDuplicationForm .quoteLifecycleButtons {
+          grid-column: 1 / -1;
+        }
+        .quoteDuplicationForm p {
+          margin: 0;
+          font-size: 12px;
         }
         .quoteLifecycleError {
           grid-column: 1 / -1;

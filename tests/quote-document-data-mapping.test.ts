@@ -8,6 +8,8 @@ import {
   type QuoteDocumentDataPayloads,
 } from "../src/lib/quotes/document-data-mapping";
 import { buildQuoteWordV2ScalarData } from "../src/lib/quotes/document-data";
+import { resolveQuoteRecipient } from "../src/lib/quotes/recipient";
+import { duplicateQuote } from "../src/lib/quotes/lifecycle";
 import { parseNativeQuotesPayload } from "../src/lib/quotes/store";
 
 const quoteId = "11111111-1111-4111-8111-111111111111";
@@ -184,6 +186,89 @@ describe("quote document data mapping", () => {
       conditions_paiement: "45 jours fin de mois",
       methodes_paiement: "Virement",
     });
+  });
+
+  it("privilégie le contact de l’affaire liée, puis le contact principal et la fiche client", () => {
+    const client = makeClient();
+    const affair = makeCommercialCase();
+    expect(
+      resolveQuoteRecipient(client, { ...affair, contactEmail: "affaire@example.test" }),
+    ).toEqual({ email: "affaire@example.test", name: "Alice Martin" });
+    expect(resolveQuoteRecipient(client, { ...affair, contactEmail: null }).email).toBe(
+      "alice@example.com",
+    );
+    expect(
+      resolveQuoteRecipient({ ...client, contacts: [] }, { ...affair, contactEmail: null }).email,
+    ).toBe("client@example.com");
+  });
+
+  it("prépare le document au nom du nouveau client sans reprendre le contact commercial d’origine", () => {
+    const payloads = makePayloads();
+    const newAffairId = "66666666-6666-4666-8666-666666666666";
+    const draftId = "77777777-7777-4777-8777-777777777777";
+    const newClient = clientRecordSchema.parse({
+      ...makeClient(),
+      id: otherClientId,
+      type: "PARTICULIER",
+      companyName: "",
+      firstName: "Camille",
+      lastName: "Destinataire",
+      siret: "",
+      email: "particulier@example.test",
+      contacts: [],
+      addressLine1: "2 rue du Destinataire",
+      paymentTerms: "À réception de facture",
+    });
+    const copied = duplicateQuote(
+      payloads.quotes,
+      quoteId,
+      { userId: clientId, displayName: "Nadia" },
+      new Date("2026-12-03T12:00:00Z"),
+      {
+        commercialCaseId: newAffairId,
+        clientId: otherClientId,
+        draftId,
+        paymentTerms: newClient.paymentTerms,
+      },
+    );
+    copied.payload.quotes[1].workSchedule = {
+      startDate: "2027-01-15",
+      duration: "2 jours",
+      endDate: "2027-01-16",
+    };
+    const copyAffair = commercialCaseSchema.parse({
+      ...makeCommercialCase(otherClientId),
+      id: newAffairId,
+      clientName: "Camille Destinataire",
+      primaryContactId: null,
+      contactName: null,
+      contactPhone: null,
+      contactEmail: null,
+    });
+    const document = buildQuoteDocumentDataFromPayloads(
+      { quoteId: draftId, quoteNumber: "D-2026-0042" },
+      {
+        ...payloads,
+        quotes: copied.payload,
+        clients: { ...payloads.clients, clients: [...payloads.clients.clients, newClient] },
+        commercial: { ...payloads.commercial, cases: [...payloads.commercial.cases, copyAffair] },
+      },
+    );
+    expect(document.client).toMatchObject({
+      id: otherClientId,
+      displayName: "Destinataire Camille",
+      identifier: null,
+    });
+    expect(document.client.contactName).not.toContain("Alice");
+    expect(resolveQuoteRecipient(newClient, copyAffair)).toEqual({
+      email: "particulier@example.test",
+      name: "",
+    });
+    expect(resolveQuoteRecipient(newClient, payloads.commercial.cases[0]).email).toBe(
+      "particulier@example.test",
+    );
+    expect(document.affair.siteAddressLine1).toBe("25 rue du Chantier");
+    expect(buildQuoteWordV2ScalarData(document).conditions_paiement).toBe("À réception de facture");
   });
 
   it("refuse les liens métier absents ou incohérents au lieu de choisir une autre fiche", () => {

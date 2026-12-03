@@ -12,7 +12,10 @@ import { QuoteFixedSummary } from "@/components/quote-fixed-summary";
 import { QuoteGeneralInfoEditor } from "@/components/quote-general-info-editor";
 import { QuoteInternalNotesEditor } from "@/components/quote-internal-notes-editor";
 import { QuoteLegalDetailsEditor } from "@/components/quote-legal-details-editor";
-import { QuoteLifecycleActions } from "@/components/quote-lifecycle-actions";
+import {
+  QuoteLifecycleActions,
+  type QuoteDuplicationClient,
+} from "@/components/quote-lifecycle-actions";
 import { QuotePricingAdjustmentsEditor } from "@/components/quote-pricing-adjustments-editor";
 import { QuoteRichTextLayer } from "@/components/quote-rich-text-layer";
 import { QuoteSendAction } from "@/components/quote-send-action";
@@ -62,6 +65,9 @@ export function QuoteDirectEditor({
   contractState,
   directInvoice = false,
   preparedDraftId,
+  duplicationClients = [],
+  currentAffairClientId = null,
+  currentAffairIsActive = false,
 }: {
   initialPayload: NativeQuotesPayload;
   quoteId: string;
@@ -74,6 +80,9 @@ export function QuoteDirectEditor({
   directInvoice?: boolean;
   preparedDraftId?: string;
   paymentTermOptions: string[];
+  duplicationClients?: QuoteDuplicationClient[];
+  currentAffairClientId?: string | null;
+  currentAffairIsActive?: boolean;
   contractState: QuoteContractSelectionState;
 }) {
   const [reviewId, setReviewId] = useState(preparedDraftId);
@@ -207,7 +216,13 @@ export function QuoteDirectEditor({
           </div>
         ) : !directInvoice ? (
           <>
-            <QuoteLifecycleActions quote={quote} canWrite={canEdit} />
+            <QuoteLifecycleActions
+              quote={quote}
+              canWrite={canEdit}
+              clients={duplicationClients}
+              currentAffairClientId={currentAffairClientId}
+              currentAffairIsActive={currentAffairIsActive}
+            />
             {emailSettings && (
               <QuoteSendAction
                 quote={quote}
