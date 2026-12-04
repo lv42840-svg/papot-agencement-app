@@ -12,10 +12,15 @@ import {
   PlayCircle,
   RefreshCw,
   Search,
+  Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CommercialCase, CommercialPayload } from "@/lib/commercial/domain";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  commercialHasSignedQuote,
+  type CommercialCase,
+  type CommercialPayload,
+} from "@/lib/commercial/domain";
 import {
   CHANTIER_STATUS_LABELS,
   type ChantierRecord,
@@ -33,6 +38,7 @@ type ChantiersSnapshot = {
 
 type CommercialSnapshot = {
   payload: CommercialPayload;
+  capabilities?: { canModify: boolean };
 };
 
 type ViewMode = "ACTIVE" | "DONE" | "CANCELLED" | "ARCHIVED";
@@ -255,8 +261,11 @@ export function ChantiersWorkspace() {
           </div>
           {selectedLaunch ? (
             <LaunchSheet
+              key={selectedLaunch.id}
               item={selectedLaunch}
               busy={busy}
+              canUpload={commercialSnapshot?.capabilities?.canModify === true}
+              onCommercialSaved={setCommercialSnapshot}
               onCancel={() => setLaunchCaseId(null)}
               onLaunch={launch}
             />
@@ -396,9 +405,13 @@ function LaunchSheet({
   busy,
   onCancel,
   onLaunch,
+  canUpload,
+  onCommercialSaved,
 }: {
   item: CommercialCase;
   busy: boolean;
+  canUpload: boolean;
+  onCommercialSaved: (result: CommercialSnapshot) => void;
   onCancel: () => void;
   onLaunch: (body: {
     commercialCaseId: string;
@@ -412,11 +425,49 @@ function LaunchSheet({
   const quotePresent =
     item.retainedQuoteIds.length > 0 ||
     item.documents.some((document) => document.category === "QUOTE");
-  const signedQuotePresent = item.documents.some(
-    (document) => document.category === "QUOTE" && document.isSignedQuote,
-  );
+  const signedQuotePresent = commercialHasSignedQuote(item);
   const [quoteMissing, setQuoteMissing] = useState(false);
   const [signedQuoteMissing, setSignedQuoteMissing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function uploadSigned(file: File) {
+    if (busy || uploading || !canUpload) return;
+    setUploading(true);
+    setUploadError("");
+    try {
+      const form = new FormData();
+      form.set("files", file);
+      form.set("category", "QUOTE");
+      form.set("launchSignedQuote", "1");
+      form.set("expectedUpdatedAt", item.updatedAt);
+      const response = await fetch(
+        `/api/desktop/commercial/${encodeURIComponent(item.id)}/documents`,
+        {
+          method: "POST",
+          body: form,
+        },
+      );
+      const result = (await response.json()) as CommercialSnapshot & { error?: string };
+      if (!response.ok) throw new Error(result.error);
+      onCommercialSaved(result);
+      setSignedQuoteMissing(false);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      const messages: Record<string, string> = {
+        COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED: "Choisis un fichier PDF valide.",
+        COMMERCIAL_DOCUMENT_TOO_LARGE: "Le PDF est trop volumineux.",
+        COMMERCIAL_VERSION_CONFLICT: "L’affaire a changé. Actualise puis réessaie.",
+        COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE:
+          "Actualise la liste. Si le chantier est déjà lancé, dépose le PDF dans son onglet Devis.",
+        MODULE_FORBIDDEN: "Tu n’as pas les droits pour déposer ce document.",
+      };
+      setUploadError(messages[code] ?? "Impossible de déposer le devis signé.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   const declarationsOk =
     (quotePresent || quoteMissing) && (signedQuotePresent || signedQuoteMissing);
@@ -431,7 +482,7 @@ function LaunchSheet({
             explicitement.
           </span>
         </div>
-        <button type="button" onClick={onCancel}>
+        <button type="button" onClick={onCancel} disabled={uploading}>
           <X size={15} />
         </button>
       </div>
@@ -448,7 +499,38 @@ function LaunchSheet({
           present={signedQuotePresent}
           checked={signedQuoteMissing}
           onChange={setSignedQuoteMissing}
-        />
+        >
+          {!signedQuotePresent && canUpload && (
+            <>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                aria-label="PDF du devis signé pour le lancement"
+                hidden
+                disabled={busy || uploading}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadSigned(file);
+                }}
+              />
+              <button
+                type="button"
+                className="secondaryButton"
+                disabled={busy || uploading}
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload size={14} /> {uploading ? "Dépôt en cours…" : "Déposer le devis signé"}
+              </button>
+            </>
+          )}
+          {uploadError && (
+            <p className="chantiersError" role="alert">
+              {uploadError}
+            </p>
+          )}
+        </LaunchDocument>
       </div>
 
       <p className="launchHint">
@@ -459,7 +541,7 @@ function LaunchSheet({
       <button
         type="button"
         className="primaryButton launchButton"
-        disabled={busy || !declarationsOk}
+        disabled={busy || uploading || !declarationsOk}
         onClick={() =>
           void onLaunch({
             commercialCaseId: item.id,
@@ -482,11 +564,13 @@ function LaunchDocument({
   present,
   checked,
   onChange,
+  children,
 }: {
   label: string;
   present: boolean;
   checked: boolean;
   onChange: (value: boolean) => void;
+  children?: React.ReactNode;
 }) {
   return (
     <div className={present ? "isPresent" : "isMissing"}>
@@ -505,6 +589,7 @@ function LaunchDocument({
           Je n&apos;ai pas
         </label>
       )}
+      {children}
     </div>
   );
 }

@@ -43,6 +43,7 @@ export const commercialDocumentSchema = z.object({
   isCurrent: z.boolean(),
   isSignedQuote: z.boolean().default(false),
   legacySignedQuote: z.boolean().optional(),
+  signedQuoteId: z.string().uuid().optional(),
   uploadedAt: isoDateTimeSchema,
   uploadedByName: z.string().trim().min(1).max(120),
 });
@@ -254,11 +255,14 @@ export function isQuoteOverdue(item: CommercialCase, now: Date = new Date()): bo
   );
 }
 
-export function commercialHasSignedQuote(item: CommercialCase): boolean {
-  return item.documents.some(
-    (document) =>
-      document.category === "QUOTE" && (document.legacySignedQuote || document.isSignedQuote),
+export function isCommercialSignedQuote(document: CommercialDocument): boolean {
+  return (
+    document.category === "QUOTE" && Boolean(document.legacySignedQuote || document.isSignedQuote)
   );
+}
+
+export function commercialHasSignedQuote(item: CommercialCase): boolean {
+  return item.documents.some(isCommercialSignedQuote);
 }
 
 export function applyCommercialAutomaticTransitions(

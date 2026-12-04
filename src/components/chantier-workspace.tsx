@@ -21,9 +21,10 @@ import {
   RotateCcw,
   Save,
   ShoppingCart,
+  Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChantierOperationalWorkspace } from "@/components/chantier-operational-workspace";
 import { TestDataMarker } from "@/components/test-data-marker";
 import { ChantierProfitabilityPanel } from "@/components/chantier-profitability-panel";
@@ -37,15 +38,18 @@ import {
 } from "@/lib/chantiers/domain";
 import type { ChantierCapabilities } from "@/lib/chantiers/mutations";
 import { clientDisplayName, type ClientRecord, type ClientsPayload } from "@/lib/clients/domain";
-import type {
-  CommercialCase,
-  CommercialDocument,
-  CommercialPayload,
+import {
+  commercialHasSignedQuote,
+  isCommercialSignedQuote,
+  type CommercialCase,
+  type CommercialDocument,
+  type CommercialPayload,
 } from "@/lib/commercial/domain";
 import type { ChantierPlanningCloseWarning } from "@/lib/planning/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
 import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
-import type { NativeQuotesPayload } from "@/lib/quotes/store";
+import { canAttachSignedQuote } from "@/lib/quotes/signed-document-status";
+import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
 
 type ChantiersSnapshot = {
   payload: ChantiersPayload;
@@ -75,7 +79,7 @@ type PurchaseCloseWarning = {
   amountHtCents: number;
   token: string;
 };
-type CommercialSnapshot = { payload: CommercialPayload };
+type CommercialSnapshot = { payload: CommercialPayload; capabilities?: { canModify: boolean } };
 type ClientsSnapshot = { payload: ClientsPayload; canWrite: boolean };
 type QuotesSnapshot = { payload: NativeQuotesPayload; canWrite: boolean };
 type MutationBody = Record<string, unknown> & { action: string };
@@ -124,6 +128,13 @@ const errorMessages: Record<string, string> = {
   CHANTIER_QUOTE_LINE_INVALID: "Cette ligne n'appartient pas aux devis acceptés du chantier.",
   COMMERCIAL_RETAINED_QUOTE_INVALID: "Ce devis complémentaire ne peut pas être retenu.",
   COMMERCIAL_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu pour le chantier.",
+  COMMERCIAL_SIGNED_QUOTE_NOT_FOUND: "Ce devis n’appartient pas à ce chantier.",
+  COMMERCIAL_SIGNED_QUOTE_NOT_FINAL: "Valide d’abord le devis avant de déposer sa version signée.",
+  COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED: "Choisis un fichier PDF valide.",
+  COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY: "Ce chantier n’accepte plus de dépôt de documents.",
+  COMMERCIAL_DOCUMENT_TOO_LARGE: "Le PDF est trop volumineux.",
+  COMMERCIAL_VERSION_CONFLICT: "L’affaire a changé. Actualise le chantier et réessaie.",
+  MODULE_FORBIDDEN: "Tu n’as pas les droits nécessaires pour déposer ce document.",
   COMMERCIAL_NOT_CONFIRMED:
     "L'affaire doit être confirmée avant d'ajouter un devis complémentaire.",
 };
@@ -297,6 +308,33 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
     [chantiersSnapshot],
   );
 
+  async function uploadSignedQuote(quoteId: string, file: File) {
+    if (!commercialCase || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const form = new FormData();
+      form.set("files", file);
+      form.set("category", "QUOTE");
+      form.set("signedQuoteId", quoteId);
+      form.set("expectedUpdatedAt", commercialCase.updatedAt);
+      const response = await fetch(`/api/desktop/commercial/${commercialCase.id}/documents`, {
+        method: "POST",
+        body: form,
+      });
+      const result = (await response.json()) as CommercialSnapshot & { error?: string };
+      if (!response.ok) throw new Error(result.error);
+      setCommercialSnapshot(result);
+      setNotice("Devis signé déposé.");
+    } catch (uploadError) {
+      const code = uploadError instanceof Error ? uploadError.message : "";
+      setError(errorMessages[code] ?? "Impossible de déposer le devis signé.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading && !chantiersSnapshot) {
     return (
       <div className="chantierLoading">
@@ -319,6 +357,17 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
     quotesSnapshot?.payload.quotes.filter(
       (quote) => quote.commercialCaseId === chantier.sourceCommercialCaseId,
     ) ?? [];
+  const legacySignedQuotes =
+    commercialCase?.documents.filter(
+      (document) => isCommercialSignedQuote(document) && !document.signedQuoteId,
+    ) ?? [];
+  const signedQuoteMissing =
+    (chantier.signedQuoteReminder || chantierQuotes.some(canAttachSignedQuote)) &&
+    !(commercialCase && commercialHasSignedQuote(commercialCase));
+  const canUploadSignedQuote =
+    !!commercialSnapshot?.capabilities?.canModify &&
+    chantier.status !== "ARCHIVED" &&
+    chantier.status !== "CANCELLED";
   const tabs: Array<{
     id: ChantierTab;
     label: string;
@@ -355,7 +404,7 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
             <span className={`chantierLifecycle chantierLifecycle-${statusTone(chantier)}`}>
               {CHANTIER_STATUS_LABELS[chantier.status]}
             </span>
-            {chantier.signedQuoteReminder ? (
+            {signedQuoteMissing ? (
               <span className="chantierWarningPill">Devis signé manquant</span>
             ) : null}
           </div>
@@ -462,36 +511,39 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
                 {[...chantierQuotes]
                   .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
                   .map((quote) => (
-                    <div key={quote.id} className="chantierDocumentRow">
-                      <div className="chantierDocumentMeta">
-                        <strong>{quote.model.subject}</strong>
-                        <small>
-                          {[
-                            quote.finalPdf?.quoteNumber,
-                            `${quote.variantName} V${quote.version}`,
-                            quoteDocumentStatusLabel(quote.status),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </div>
-                      <Link
-                        href={quoteHref(quote.id)}
-                        className="secondaryButton"
-                        aria-label={`Ouvrir le devis : ${quote.model.subject}, ${quote.variantName} V${quote.version}`}
-                      >
-                        Ouvrir le devis
-                      </Link>
-                    </div>
+                    <ChantierQuoteRow
+                      key={quote.id}
+                      quote={quote}
+                      commercialCase={commercialCase}
+                      busy={busy}
+                      canUploadSignedQuote={canUploadSignedQuote}
+                      uploadSignedQuote={uploadSignedQuote}
+                    />
                   ))}
               </div>
             ) : (
               <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
             )}
+            {commercialCase && legacySignedQuotes.length > 0 ? (
+              <div className="chantierDocuments">
+                <strong>Devis signés sans version associée</strong>
+                {legacySignedQuotes.map((document) => (
+                  <DocumentRow key={document.id} item={commercialCase} document={document} />
+                ))}
+              </div>
+            ) : null}
           </section>
         ) : null}
         {activeTab === "documents" ? (
-          <DocumentsTab chantier={chantier} commercialCase={commercialCase} />
+          <DocumentsTab
+            chantier={chantier}
+            commercialCase={commercialCase}
+            openQuoteUpload={
+              canUploadSignedQuote && chantierQuotes.some(canAttachSignedQuote)
+                ? () => setActiveTab("quotes")
+                : undefined
+            }
+          />
         ) : null}
         {activeTab === "capacity" ? (
           <CapacityTab
@@ -1194,12 +1246,94 @@ function FollowTab({
   );
 }
 
+function ChantierQuoteRow({
+  quote,
+  commercialCase,
+  busy,
+  canUploadSignedQuote,
+  uploadSignedQuote,
+}: {
+  quote: NativeQuoteRecord;
+  commercialCase: CommercialCase | null;
+  busy: boolean;
+  canUploadSignedQuote: boolean;
+  uploadSignedQuote: (quoteId: string, file: File) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const documents =
+    commercialCase?.documents.filter(
+      (document) => document.signedQuoteId === quote.id && isCommercialSignedQuote(document),
+    ) ?? [];
+  return (
+    <div className="chantierDocuments">
+      <div className="chantierDocumentRow">
+        <span className="chantierDocumentIcon">
+          <FileText size={17} />
+        </span>
+        <div className="chantierDocumentMeta">
+          <strong>{quote.model.subject}</strong>
+          <small>
+            {[
+              quote.finalPdf?.quoteNumber,
+              `${quote.variantName} V${quote.version}`,
+              quoteDocumentStatusLabel(quote.status),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        </div>
+        <div className="chantierDocumentActions">
+          <Link
+            href={quoteHref(quote.id)}
+            className="secondaryButton"
+            aria-label={`Ouvrir le devis : ${quote.model.subject}, ${quote.variantName} V${quote.version}`}
+          >
+            Ouvrir le devis
+          </Link>
+          {commercialCase && canUploadSignedQuote && canAttachSignedQuote(quote) ? (
+            <>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                aria-label={`PDF signé : ${quote.model.subject}, ${quote.variantName} V${quote.version}`}
+                hidden
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadSignedQuote(quote.id, file);
+                }}
+              />
+              <button
+                type="button"
+                className="secondaryButton"
+                disabled={busy}
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload size={14} /> Déposer le devis signé
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+      {commercialCase
+        ? documents.map((document) => (
+            <DocumentRow key={document.id} item={commercialCase} document={document} />
+          ))
+        : null}
+    </div>
+  );
+}
+
 function DocumentsTab({
   chantier,
   commercialCase,
+  openQuoteUpload,
 }: {
   chantier: ChantierRecord;
   commercialCase: CommercialCase | null;
+  openQuoteUpload?: () => void;
 }) {
   const documents = commercialCase?.documents ?? [];
   return (
@@ -1208,6 +1342,11 @@ function DocumentsTab({
         <Paperclip size={17} /> Documents liés{" "}
         <span className="chantierCountPill">{documents.length}</span>
       </div>
+      {openQuoteUpload ? (
+        <button type="button" className="secondaryButton" onClick={openQuoteUpload}>
+          <Upload size={14} /> Déposer le devis signé
+        </button>
+      ) : null}
       <p className="chantierHint">
         Les documents déjà présents dans l&apos;affaire commerciale restent référencés ici sans
         copie physique. Les nouveaux documents propres au chantier seront raccordés au même système
@@ -1241,7 +1380,9 @@ function DocumentsTab({
           <strong>
             {chantier.launchDocuments.signedQuote === "PRESENT"
               ? "Présent au lancement"
-              : "Déclaré absent"}
+              : commercialCase && commercialHasSignedQuote(commercialCase)
+                ? "Déposé"
+                : "Déclaré absent"}
           </strong>
         </div>
         <div>
@@ -1271,6 +1412,7 @@ function DocumentRow({ item, document }: { item: CommercialCase; document: Comme
       <div className="chantierDocumentMeta">
         <strong>{document.fileName}</strong>
         <small>
+          {isCommercialSignedQuote(document) ? "Devis signé · " : ""}
           {formatBytes(document.sizeBytes)} · {document.uploadedByName} ·{" "}
           {formatDateTime(document.uploadedAt)}
         </small>
@@ -1902,6 +2044,7 @@ function ChantierStyles() {
       }
       .chantierDocumentActions {
         display: flex;
+        flex-wrap: wrap;
         gap: 5px;
       }
       .chantierDocumentActions .secondaryButton {

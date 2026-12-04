@@ -1,7 +1,7 @@
 "use client";
 
-import { FileLock2, Send } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { Download, FileLock2, Send } from "lucide-react";
+import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import {
   renderQuoteEmailTemplate,
   type QuoteEmailSettings,
@@ -10,7 +10,47 @@ import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
 import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
 
 type ApiResponse = { payload?: NativeQuotesPayload; error?: string };
-type FinalizeMode = "VALIDATE" | "SEND";
+type ApiFinalizeMode = "VALIDATE" | "SEND" | "EXTERNAL_SENT";
+type FinalizeMode = ApiFinalizeMode | "VALIDATE_FOR_EXTERNAL";
+
+function finalPdfHref(quote: NativeQuoteRecord) {
+  if (!quote.finalPdf) return null;
+  const caseId = encodeURIComponent(quote.commercialCaseId);
+  const documentId = encodeURIComponent(quote.finalPdf.commercialDocumentId);
+  return `/api/desktop/commercial/${caseId}/documents/${documentId}?download=1`;
+}
+
+function QuotePdfDownload({ quote }: { quote: NativeQuoteRecord }) {
+  const href = finalPdfHref(quote);
+  if (!href) return null;
+  return (
+    <a className="secondaryButton" href={href}>
+      <Download size={15} aria-hidden="true" /> Télécharger le PDF définitif
+    </a>
+  );
+}
+
+function QuoteFinalizeRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="quoteFinalizeRow">
+      {children}
+      <style jsx>{`
+        .quoteFinalizeRow {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .quoteFinalizeRow :global(button),
+        .quoteFinalizeRow :global(a) {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+      `}</style>
+    </div>
+  );
+}
 
 type EmailDraft = {
   to: string;
@@ -85,7 +125,7 @@ function sendErrorLabel(code?: string): string {
 
 async function postFinalize(
   quoteId: string,
-  mode: FinalizeMode,
+  mode: ApiFinalizeMode,
   followUpDate: string,
   updatedAt: string,
   email?: EmailDraft,
@@ -96,7 +136,13 @@ async function postFinalize(
       "Content-Type": "application/json",
       ...quoteRevisionHeaders(updatedAt),
     },
-    body: JSON.stringify(mode === "SEND" ? { mode, followUpDate, email } : { mode }),
+    body: JSON.stringify(
+      mode === "SEND"
+        ? { mode, followUpDate, email }
+        : mode === "EXTERNAL_SENT"
+          ? { mode, followUpDate }
+          : { mode },
+    ),
   });
   const data = (await response.json()) as ApiResponse;
   if (!response.ok || !data.payload) throw new Error(data.error ?? "QUOTE_SEND_FAILED");
@@ -156,6 +202,9 @@ export function QuoteSendAction({
   const [error, setError] = useState("");
   const [emailDraft, setEmailDraft] = useState<EmailDraft | null>(null);
 
+  const validating = mode === "VALIDATE" || mode === "VALIDATE_FOR_EXTERNAL";
+  const sendingExternally = mode === "EXTERNAL_SENT";
+
   const defaultFrozenDraft = useMemo(
     () =>
       quote.status === "FROZEN"
@@ -173,6 +222,7 @@ export function QuoteSendAction({
 
   function startMode(nextMode: FinalizeMode) {
     setError("");
+    setFollowUpDate("");
     setMode(nextMode);
     setEmailDraft(nextMode === "SEND" ? defaultFrozenDraft : null);
   }
@@ -190,8 +240,24 @@ export function QuoteSendAction({
     setSaving(true);
     setError("");
     try {
-      if (mode === "VALIDATE") {
+      if (validating) {
         const payload = await postFinalize(quote.id, "VALIDATE", "", quote.updatedAt);
+        onSaved(payload);
+        setMode(null);
+        return;
+      }
+
+      if (sendingExternally) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(followUpDate)) {
+          setError("Choisis une date de relance valide.");
+          return;
+        }
+        const payload = await postFinalize(
+          quote.id,
+          "EXTERNAL_SENT",
+          followUpDate,
+          quote.updatedAt,
+        );
         onSaved(payload);
         setMode(null);
         return;
@@ -245,29 +311,42 @@ export function QuoteSendAction({
     }
   }
 
-  if (quote.status === "SENT" || quote.status === "ACCEPTED" || quote.status === "REJECTED") {
+  if (quote.status !== "DRAFT" && quote.status !== "FROZEN") {
     return quote.finalPdf ? (
-      <div className="quoteNotice">
-        <FileLock2 size={14} aria-hidden="true" /> {quote.finalPdf.quoteNumber} · PDF figé ·{" "}
-        {quote.variantName} V{quote.version}
-        {quote.followUpDate ? ` · relance prévue le ${quote.followUpDate}` : ""}
-      </div>
+      <QuoteFinalizeRow>
+        <div className="quoteNotice">
+          <FileLock2 size={14} aria-hidden="true" /> {quote.finalPdf.quoteNumber} · PDF figé ·{" "}
+          {quote.variantName} V{quote.version}
+          {quote.followUpDate ? ` · relance prévue le ${quote.followUpDate}` : ""}
+        </div>
+        <QuotePdfDownload quote={quote} />
+      </QuoteFinalizeRow>
     ) : null;
   }
 
-  if (!canWrite) return null;
+  if (!canWrite) return <QuotePdfDownload quote={quote} />;
 
   if (quote.status === "FROZEN" && !mode) {
     return (
-      <div className="quoteFinalizeRow">
+      <QuoteFinalizeRow>
         <div className="quoteNotice">
           <FileLock2 size={14} aria-hidden="true" /> {quote.finalPdf?.quoteNumber} · PDF validé, pas
           encore envoyé
         </div>
+        <QuotePdfDownload quote={quote} />
+        {quote.finalPdf && (
+          <button
+            type="button"
+            className="secondaryButton"
+            onClick={() => startMode("EXTERNAL_SENT")}
+          >
+            Marquer envoyé hors appli
+          </button>
+        )}
         <button type="button" className="primaryButton" onClick={() => startMode("SEND")}>
           <Send size={15} aria-hidden="true" /> Envoyer
         </button>
-      </div>
+      </QuoteFinalizeRow>
     );
   }
 
@@ -275,25 +354,36 @@ export function QuoteSendAction({
 
   if (!mode) {
     return (
-      <div className="quoteFinalizeRow">
+      <QuoteFinalizeRow>
         <button type="button" className="secondaryButton" onClick={() => startMode("VALIDATE")}>
           <FileLock2 size={15} aria-hidden="true" /> Valider
+        </button>
+        <button
+          type="button"
+          className="secondaryButton"
+          onClick={() => startMode("VALIDATE_FOR_EXTERNAL")}
+        >
+          <Download size={15} aria-hidden="true" /> Valider pour envoi hors appli
         </button>
         <button type="button" className="primaryButton" onClick={() => startMode("SEND")}>
           <Send size={15} aria-hidden="true" /> Valider et envoyer
         </button>
-      </div>
+      </QuoteFinalizeRow>
     );
   }
 
   return (
     <form className="quoteDraftForm quoteEmailCompose" onSubmit={submit}>
       <div className="quoteNotice">
-        {mode === "VALIDATE"
-          ? "Le PDF recevra son numéro définitif et sera figé. Le devis restera non envoyé."
-          : emailDraft
-            ? "Vérifie ou modifie le mail avant l’envoi, comme pour les bons de commande PAPOT CONCEPT."
-            : "PAPOT va d’abord figer le PDF et attribuer le numéro définitif, puis ouvrir le mail modifiable."}
+        {mode === "VALIDATE_FOR_EXTERNAL"
+          ? "PAPOT attribuera le numéro définitif. Tu pourras télécharger le PDF et l’envoyer toi-même. Aucun mail ne partira d’ici."
+          : mode === "VALIDATE"
+            ? "Le PDF recevra son numéro définitif et sera figé. Le devis restera non envoyé."
+            : sendingExternally
+              ? "Confirme uniquement si tu as déjà transmis le devis. PAPOT enregistrera l’envoi sans expédier de mail."
+              : emailDraft
+                ? "Vérifie ou modifie le mail avant l’envoi, comme pour les bons de commande PAPOT CONCEPT."
+                : "PAPOT va d’abord figer le PDF et attribuer le numéro définitif, puis ouvrir le mail modifiable."}
       </div>
 
       {mode === "SEND" && emailDraft ? (
@@ -352,6 +442,18 @@ export function QuoteSendAction({
         </>
       ) : null}
 
+      {sendingExternally && (
+        <label className="quoteField">
+          <span>Date de relance obligatoire</span>
+          <input
+            type="date"
+            value={followUpDate}
+            onChange={(event) => setFollowUpDate(event.target.value)}
+            required
+          />
+        </label>
+      )}
+
       {error ? <div className="quoteFormError">{error}</div> : null}
 
       <div className="quoteDraftActions">
@@ -359,32 +461,27 @@ export function QuoteSendAction({
           Annuler
         </button>
         <button type="submit" className="primaryButton" disabled={saving}>
-          {saving
-            ? mode === "VALIDATE"
+          {validating
+            ? saving
               ? "Validation du PDF…"
-              : emailDraft
-                ? "Envoi du devis…"
-                : "Préparation du mail…"
-            : mode === "VALIDATE"
-              ? "Confirmer la validation"
-              : emailDraft
-                ? "Envoyer le devis"
-                : "Valider le PDF et préparer le mail"}
+              : mode === "VALIDATE"
+                ? "Confirmer la validation"
+                : "Valider le PDF pour téléchargement"
+            : sendingExternally
+              ? saving
+                ? "Enregistrement…"
+                : "Confirmer l’envoi hors appli"
+              : saving
+                ? emailDraft
+                  ? "Envoi du devis…"
+                  : "Préparation du mail…"
+                : emailDraft
+                  ? "Envoyer le devis"
+                  : "Valider le PDF et préparer le mail"}
         </button>
       </div>
 
       <style jsx>{`
-        .quoteFinalizeRow {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .quoteFinalizeRow :global(button) {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
         .quoteEmailCompose {
           display: grid;
           gap: 10px;
