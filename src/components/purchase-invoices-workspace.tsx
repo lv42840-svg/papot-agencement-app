@@ -11,8 +11,15 @@ import {
   invoiceNeedsPapotValidation,
   type InvoiceAllocationDraft,
   type InvoiceDestination,
+  type InvoiceIgnoreReason,
 } from "@/lib/pennylane/purchase-allocations";
 import type { PurchaseInvoiceWorkspaceData } from "@/lib/pennylane/purchase-invoice-store";
+
+type InvoiceTab = "ALL" | "PENDING" | "APPROVED" | "IGNORED";
+const ignoreLabels: Record<InvoiceIgnoreReason, string> = {
+  DUPLICATE: "Doublon",
+  IMPORT_ERROR: "Erreur d’import",
+};
 
 type ResponseBody = PurchaseInvoiceWorkspaceData & { canWrite: boolean; error?: string };
 type FgAssignmentResult = {
@@ -60,6 +67,8 @@ function description(code: string) {
       "Cette facture a été modifiée par un autre utilisateur. Recharge la page.",
     INVOICE_SOURCE_CHANGED:
       "La facture a changé dans Pennylane. Actualise les factures avant de reprendre.",
+    INVOICE_IGNORED: "Cette facture est à ne pas traiter. Rétablis-la avant de l’affecter.",
+    INVOICE_NOT_IMPORTED: "Cette facture est absente du dernier import Pennylane.",
     INVOICE_POSSIBLE_DUPLICATE:
       "Doublon potentiel : vérifie cette facture dans Pennylane avant de valider.",
     INVOICE_CHANTIER_NOT_FOUND: "Un chantier de cette ventilation n'existe plus.",
@@ -71,14 +80,10 @@ function description(code: string) {
   return text[code] ?? "Opération impossible (" + code + ").";
 }
 
-export function PurchaseInvoicesWorkspace({
-  initialTab = "ALL",
-}: {
-  initialTab?: "ALL" | "PENDING" | "APPROVED";
-}) {
+export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?: InvoiceTab }) {
   const [data, setData] = useState<ResponseBody | null>(null);
   const [selectedId, setSelectedId] = useState("");
-  const [invoiceTab, setInvoiceTab] = useState<"ALL" | "PENDING" | "APPROVED">(initialTab);
+  const [invoiceTab, setInvoiceTab] = useState<InvoiceTab>(initialTab);
   const [draft, setDraft] = useState<InvoiceAllocationDraft>(emptyDraft);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -87,6 +92,7 @@ export function PurchaseInvoicesWorkspace({
   const [orderTo, setOrderTo] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [ignoreReason, setIgnoreReason] = useState<InvoiceIgnoreReason | "">("");
   const [duplicateReason, setDuplicateReason] = useState("");
   const [duplicateConfirmed, setDuplicateConfirmed] = useState(false);
 
@@ -99,9 +105,11 @@ export function PurchaseInvoicesWorkspace({
       const current =
         invoiceTab === "APPROVED"
           ? body.validatedInvoices
-          : invoiceTab === "PENDING"
-            ? body.invoices.filter((invoice) => invoiceNeedsPapotValidation(invoice.workflow))
-            : body.invoices;
+          : invoiceTab === "IGNORED"
+            ? body.ignoredInvoices
+            : invoiceTab === "PENDING"
+              ? body.invoices.filter((invoice) => invoiceNeedsPapotValidation(invoice.workflow))
+              : body.invoices;
       return current.some((item) => item.id === id) ? id : (current[0]?.id ?? "");
     });
   }
@@ -110,10 +118,15 @@ export function PurchaseInvoicesWorkspace({
   }, []);
 
   const currentTabInvoices =
-    invoiceTab === "APPROVED" ? (data?.validatedInvoices ?? []) : (data?.invoices ?? []);
+    invoiceTab === "APPROVED"
+      ? (data?.validatedInvoices ?? [])
+      : invoiceTab === "IGNORED"
+        ? (data?.ignoredInvoices ?? [])
+        : (data?.invoices ?? []);
   const visibleInvoices = currentTabInvoices.filter(
     (invoice) =>
       (invoiceTab === "ALL" ||
+        invoiceTab === "IGNORED" ||
         (invoiceTab === "PENDING"
           ? invoiceNeedsPapotValidation(invoice.workflow)
           : Boolean(invoice.state?.approved))) &&
@@ -124,11 +137,13 @@ export function PurchaseInvoicesWorkspace({
   );
   const selected =
     visibleInvoices.find((item) => item.id === selectedId) ?? visibleInvoices[0] ?? null;
-  const canEditSelected = Boolean(data?.canWrite && selected?.availableInPennylane);
+  const isIgnored = selected?.workflow === "IGNORED";
+  const canEditSelected = Boolean(data?.canWrite && selected?.availableInPennylane && !isIgnored);
 
   useEffect(() => {
     const current = selected?.state?.draft ?? selected?.state?.approved?.draft ?? emptyDraft();
     setDraft(asGlobalDraft(current));
+    setIgnoreReason("");
     setDuplicateReason("");
     setDuplicateConfirmed(false);
   }, [selected?.id, selected?.state?.version]);
@@ -230,6 +245,48 @@ export function PurchaseInvoicesWorkspace({
     }));
     setNotice("Répartition du BC reprise. Vérifie les montants et les éventuels frais.");
   }
+  async function setDisposition(action: "IGNORE" | "RESTORE", reason?: InvoiceIgnoreReason) {
+    if (!selected || !data?.canWrite || busy) return;
+    if (
+      action === "IGNORE" &&
+      selected.state?.approved &&
+      !window.confirm(
+        "Cette facture a déjà été validée dans PAPOT. L’écarter la retirera des coûts " +
+          "et des rapprochements PAPOT. Pennylane ne sera pas modifié. Continuer ?",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/desktop/purchase-invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          action,
+          invoiceId: selected.id,
+          expectedVersion: selected.state?.version ?? 0,
+          expectedRevision: selected.sourceRevision,
+          ...(action === "IGNORE" ? { reason } : {}),
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "INVOICE_SAVE_FAILED");
+      await load();
+      setNotice(
+        action === "IGNORE"
+          ? "Facture classée « À ne pas traiter ». Pennylane n’a pas été modifié."
+          : "Facture rétablie dans « Factures à valider ».",
+      );
+    } catch (cause) {
+      setError(description(cause instanceof Error ? cause.message : "INVOICE_SAVE_FAILED"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function mutate(action: "SAVE" | "VALIDATE" | "REFRESH" | "AUTO_ASSIGN_FG") {
     if (busy) return;
     setBusy(true);
@@ -348,14 +405,20 @@ export function PurchaseInvoicesWorkspace({
         {!data?.importEnabled
           ? " Synchronisation désactivée : activation serveur nécessaire après tests de la clé."
           : ""}
-        {data?.truncated && invoiceTab !== "APPROVED"
+        {data?.truncated && (invoiceTab === "ALL" || invoiceTab === "PENDING")
           ? " Affichage des 500 dernières factures (les coûts validés restent conservés)."
           : ""}
         {data?.validatedTruncated && invoiceTab === "APPROVED"
           ? " Affichage limité aux 500 affectations validées les plus récentes."
           : ""}
+        {data?.ignoredTruncated && invoiceTab === "IGNORED"
+          ? " Affichage limité aux 500 factures écartées les plus récentes."
+          : ""}
       </p>
-      {data && (data.invoices.length > 0 || data.validatedInvoices.length > 0) ? (
+      {data &&
+      (data.invoices.length > 0 ||
+        data.validatedInvoices.length > 0 ||
+        data.ignoredInvoices.length > 0) ? (
         <div
           role="tablist"
           aria-label="Vue des factures fournisseurs"
@@ -402,11 +465,25 @@ export function PurchaseInvoicesWorkspace({
           >
             Factures validées ({data.validatedInvoices.length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={invoiceTab === "IGNORED"}
+            className={invoiceTab === "IGNORED" ? "primaryButton" : "secondaryButton"}
+            onClick={() => {
+              setInvoiceTab("IGNORED");
+              setSelectedId("");
+            }}
+          >
+            À ne pas traiter ({data.ignoredInvoices.length})
+          </button>
         </div>
       ) : null}
       {!data ? (
         <p>Chargement…</p>
-      ) : data.invoices.length === 0 && data.validatedInvoices.length === 0 ? (
+      ) : data.invoices.length === 0 &&
+        data.validatedInvoices.length === 0 &&
+        data.ignoredInvoices.length === 0 ? (
         <section style={{ background: "white", padding: 24, borderRadius: 12 }}>
           <h2>Aucune facture importée</h2>
           <p>
@@ -442,7 +519,9 @@ export function PurchaseInvoicesWorkspace({
                 ? "Toutes les factures"
                 : invoiceTab === "PENDING"
                   ? "Factures à valider"
-                  : "Factures validées"}{" "}
+                  : invoiceTab === "IGNORED"
+                    ? "À ne pas traiter"
+                    : "Factures validées"}{" "}
               ({visibleInvoices.length})
             </h2>
             <input
@@ -480,15 +559,17 @@ export function PurchaseInvoicesWorkspace({
                     {invoice.invoiceNumber || "Sans numéro"} · {money(invoice.amountHtCents)} HT
                   </small>
                   <small>
-                    {invoice.workflow === "VALIDATED"
-                      ? "✓ Validée"
-                      : invoice.workflow === "AWAITING_PENNYLANE"
-                        ? "En attente de Pennylane"
-                        : invoice.workflow === "REVALIDATION"
-                          ? "⚠ À revalider"
-                          : invoice.workflow === "DRAFT"
-                            ? "Brouillon"
-                            : "À affecter"}
+                    {invoice.workflow === "IGNORED" && invoice.state?.ignoreReason
+                      ? ignoreLabels[invoice.state.ignoreReason]
+                      : invoice.workflow === "VALIDATED"
+                        ? "✓ Validée"
+                        : invoice.workflow === "AWAITING_PENNYLANE"
+                          ? "En attente de Pennylane"
+                          : invoice.workflow === "REVALIDATION"
+                            ? "⚠ À revalider"
+                            : invoice.workflow === "DRAFT"
+                              ? "Brouillon"
+                              : "À affecter"}
                     {invoice.duplicateIds.length ? " · Doublon suspect" : ""}
                     {!invoice.availableInPennylane ? " · Historique PAPOT" : ""}
                   </small>
@@ -516,14 +597,14 @@ export function PurchaseInvoicesWorkspace({
                   <strong>{money(selected.amountHtCents)} HT</strong> · Pennylane :{" "}
                   {selected.accountingStatus}
                 </div>
-                {!selected.availableInPennylane ? (
+                {!selected.availableInPennylane && !isIgnored ? (
                   <p role="status" style={{ color: "#8a5d26" }}>
                     Facture historisée dans PAPOT, absente du dernier import Pennylane. Son coût est
                     conservé dans le suivi du chantier comme provisoire. Cette affectation est en
                     lecture seule.
                   </p>
                 ) : null}
-                {selected.duplicateIds.length ? (
+                {!isIgnored && selected.duplicateIds.length ? (
                   <div style={{ color: "#a43a26", display: "grid", gap: 10 }}>
                     <p>
                       Même fournisseur et même numéro de facture que :{" "}
@@ -597,11 +678,58 @@ export function PurchaseInvoicesWorkspace({
             }}
           >
             <h2>Affectation PAPOT</h2>
-            {selected ? (
+            {selected && isIgnored ? (
+              <>
+                <p>Cette facture est exclue du traitement et des coûts dans PAPOT.</p>
+                {!selected.availableInPennylane ? (
+                  <p>
+                    Absente du dernier import. Elle pourra être rétablie si Pennylane la renvoie.
+                  </p>
+                ) : data.canWrite ? (
+                  <button
+                    className="secondaryButton"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void setDisposition("RESTORE")}
+                  >
+                    Rétablir dans les factures à valider
+                  </button>
+                ) : null}
+              </>
+            ) : selected ? (
               <>
                 <p style={{ fontSize: 13 }}>
                   Répartition globale HT, par chantier, SAV ou frais généraux.
                 </p>
+                {data.canWrite ? (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <label>
+                      Motif pour écarter la facture
+                      <select
+                        value={ignoreReason}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setIgnoreReason(
+                            value === "DUPLICATE" || value === "IMPORT_ERROR" ? value : "",
+                          );
+                        }}
+                      >
+                        <option value="">Choisir un motif…</option>
+                        <option value="DUPLICATE">{ignoreLabels.DUPLICATE}</option>
+                        <option value="IMPORT_ERROR">{ignoreLabels.IMPORT_ERROR}</option>
+                      </select>
+                    </label>
+                    <button
+                      className="secondaryButton"
+                      type="button"
+                      disabled={busy || !ignoreReason}
+                      onClick={() => ignoreReason && void setDisposition("IGNORE", ignoreReason)}
+                    >
+                      Mettre à ne pas traiter
+                    </button>
+                  </div>
+                ) : null}
                 <h3>Bons de commande proposés ({visibleProposedOrders.length})</h3>
                 <input
                   aria-label="Filtrer les bons de commande par client ou chantier"

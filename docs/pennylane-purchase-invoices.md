@@ -56,3 +56,14 @@ Références API :
 - https://pennylane.readme.io/reference/getsupplierinvoices
 - https://pennylane.readme.io/reference/getsupplierinvoicelines
 - https://pennylane.readme.io/reference/getsuppliers
+
+### Factures à ne pas traiter
+
+Dans Achats → Factures fournisseurs, choisir « Doublon » ou « Erreur d’import »
+puis « Mettre à ne pas traiter ». Cette décision PAPOT est historisée et
+subsiste après synchronisation : la facture est exclue des compteurs de travail,
+des contrôles de doublon, des affectations automatiques, des coûts chantier et
+du solde des bons de commande. Le document source n'est ni supprimé ni modifié
+dans Pennylane. L'onglet « À ne pas traiter » permet de remettre une facture
+encore présente dans Pennylane dans la liste à valider, sans réactiver une
+ancienne validation automatiquement.

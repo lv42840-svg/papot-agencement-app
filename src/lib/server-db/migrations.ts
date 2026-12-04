@@ -46,6 +46,7 @@ const PENNYLANE_STAGING_NAME = "pennylane_readonly_staging";
 const BILLING_STORAGE_VERSION = 15;
 const BILLING_STORAGE_NAME = "billing_draft_storage";
 const NATIVE_INVOICE_ARCHIVE_VERSION = 22;
+const PURCHASE_INVOICE_IGNORE_VERSION = 23;
 const NATIVE_INVOICE_ARCHIVE_NAME = "papot_native_invoice_pdf_archive";
 
 const FRESH_WEB_SOURCE = "fresh:web";
@@ -887,6 +888,17 @@ export async function runServerDbMigrations(
       `INSERT INTO papot_schema_migrations (version, name)
        VALUES ($1, $2) ON CONFLICT (version) DO NOTHING`,
       [NATIVE_INVOICE_ARCHIVE_VERSION, NATIVE_INVOICE_ARCHIVE_NAME],
+    );
+
+    await client.query(`
+      ALTER TABLE papot_pennylane_purchase_allocations
+      ADD COLUMN IF NOT EXISTS ignore_reason TEXT
+        CHECK (ignore_reason IN ('DUPLICATE', 'IMPORT_ERROR'))
+    `);
+    await client.query(
+      `INSERT INTO papot_schema_migrations (version, name)
+       VALUES ($1, 'pennylane_purchase_invoice_ignore') ON CONFLICT (version) DO NOTHING`,
+      [PURCHASE_INVOICE_IGNORE_VERSION],
     );
 
     if (freshWebBootstrapEnabled(env)) {

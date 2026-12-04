@@ -216,15 +216,20 @@ export type ApprovedInvoiceAllocation = {
   duplicateOverrideReason?: string;
 };
 
+export const invoiceIgnoreReasonSchema = z.enum(["DUPLICATE", "IMPORT_ERROR"]);
+export type InvoiceIgnoreReason = z.infer<typeof invoiceIgnoreReasonSchema>;
+
 export type InvoiceAllocationState = {
   invoiceId: string;
   version: number;
   draft: InvoiceAllocationDraft | null;
   approved: ApprovedInvoiceAllocation | null;
+  ignoreReason?: InvoiceIgnoreReason | null;
   history: Array<{
     at: string;
     actor: string;
-    action: "SAVE" | "VALIDATE";
+    action: "SAVE" | "VALIDATE" | "IGNORE" | "RESTORE";
+    ignoreReason?: InvoiceIgnoreReason;
     version: number;
     duplicateOverrideReason?: string;
   }>;
@@ -234,7 +239,8 @@ export type InvoiceAllocationState = {
 export function invoiceWorkflowState(
   source: InvoiceSource,
   state: InvoiceAllocationState | null,
-): "TO_ALLOCATE" | "DRAFT" | "AWAITING_PENNYLANE" | "VALIDATED" | "REVALIDATION" {
+): "TO_ALLOCATE" | "DRAFT" | "AWAITING_PENNYLANE" | "VALIDATED" | "REVALIDATION" | "IGNORED" {
+  if (state?.ignoreReason) return "IGNORED";
   if (!state) return "TO_ALLOCATE";
   if (state.approved) {
     if (

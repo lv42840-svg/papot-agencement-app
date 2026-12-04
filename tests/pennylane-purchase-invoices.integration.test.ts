@@ -10,6 +10,7 @@ import {
   readPendingPurchaseInvoiceSummary,
   readValidatedPurchaseCosts,
   writePurchaseInvoiceAllocation,
+  writePurchaseInvoiceDisposition,
   autoAllocateImportedGeneralExpensesInvoices,
 } from "../src/lib/pennylane/purchase-invoice-store";
 import {
@@ -574,6 +575,290 @@ describeIfPostgres("Pennylane purchase invoice workflow in isolated PostgreSQL",
       await pool.query("DELETE FROM papot_pennylane_supplier_invoice_archive WHERE invoice_id=$1", [
         archivedId,
       ]);
+    }
+  });
+  it("écarte une erreur Pennylane des coûts, des BC et des doublons, même après resynchronisation", async () => {
+    const { addPurchaseOrder, parsePurchaseOrdersPayload } = await import(
+      "../src/lib/purchases/domain"
+    );
+    const ignoredId = "987654321092";
+    const originalId = "987654321093";
+    const chantierId = "99999999-9999-4999-8999-999999999991";
+    const orderRequestId = "88888888-8888-4888-8888-888888888891";
+    const invoiceNumber = "TEST-ORIGINAL-ET-DOUBLON";
+    const invoices = [ignoredId, originalId].map((id) => ({
+      ...basePayload,
+      invoice_number: invoiceNumber,
+      id: Number(id),
+    }));
+    const snapshots = {
+      suppliers: [{ id: Number(supplier), name: "Fournisseur de test" }],
+      supplier_invoices: invoices,
+      customers: [],
+      customer_invoices: [],
+    };
+    const sourceRev = sourceRevision({
+      invoiceNumber,
+      supplierId: supplier,
+      amountHtCents: 10000,
+      invoiceDate: basePayload.date,
+      filename: basePayload.filename,
+    });
+    const previousOrders = (
+      await pool.query<{ payload: unknown }>(
+        "SELECT payload FROM papot_purchase_orders_state WHERE scope = 'global'",
+      )
+    ).rows[0].payload;
+    const orders = addPurchaseOrder(
+      parsePurchaseOrdersPayload(previousOrders),
+      orderRequestId,
+      {
+        mode: "QUICK",
+        allocations: [{ chantierId, destinationType: "CHANTIER", amountHtCents: 10000 }],
+        supplierName: "Fournisseur de test",
+        supplierPennylaneId: supplier,
+        description: "Test facture écartée",
+      },
+      new Map([[chantierId, "Chantier essai"]]),
+      "Lucien",
+    );
+    const orderId = orders.orders.at(-1)!.id;
+    const approvedDraft: InvoiceAllocationDraft = {
+      ...draft(),
+      rows: [{ ...draft().rows[0], destination: { kind: "CHANTIER", chantierId } }],
+      orderLinks: [{ orderId, appliedHtCents: 10000, settle: true }],
+    };
+    const approval = {
+      draft: approvedDraft,
+      amountHtCents: 10000,
+      sourceRevision: sourceRev,
+      validatedAt: new Date().toISOString(),
+      validatedBy: "Nadia",
+    };
+    try {
+      await pool.query(
+        "UPDATE papot_purchase_orders_state SET payload=$1::jsonb WHERE scope='global'",
+        [JSON.stringify(orders)],
+      );
+      await publishPennylaneSnapshots("PAPOT LIBERAL", snapshots, pool);
+      await pool.query(
+        "INSERT INTO papot_pennylane_purchase_allocations (invoice_id, version, draft, approved) VALUES ($1,1,$2::jsonb,$3::jsonb)",
+        [ignoredId, JSON.stringify(approvedDraft), JSON.stringify(approval)],
+      );
+      const before = await readPurchaseInvoiceWorkspace(pool);
+      expect(before.orderBalances[orderId]).toMatchObject({ billedHtCents: 10000, settled: true });
+      expect(before.invoices.find((row) => row.id === originalId)?.duplicateIds).toContain(
+        ignoredId,
+      );
+      expect((await readValidatedPurchaseCosts(pool)).byChantier[chantierId]).toBe(10000);
+      await expect(
+        writePurchaseInvoiceDisposition(
+          { action: "IGNORE", reason: "DUPLICATE" },
+          ignoredId,
+          0,
+          sourceRev,
+          "Nadia",
+          pool,
+        ),
+      ).rejects.toThrow("INVOICE_VERSION_CONFLICT");
+      await expect(
+        writePurchaseInvoiceDisposition(
+          { action: "IGNORE", reason: "DUPLICATE" },
+          ignoredId,
+          1,
+          "stale",
+          "Nadia",
+          pool,
+        ),
+      ).rejects.toThrow("INVOICE_SOURCE_CHANGED");
+      await writePurchaseInvoiceDisposition(
+        { action: "IGNORE", reason: "DUPLICATE" },
+        ignoredId,
+        1,
+        sourceRev,
+        "Nadia",
+        pool,
+      );
+      await expect(
+        writePurchaseInvoiceAllocation(
+          "SAVE",
+          ignoredId,
+          2,
+          sourceRev,
+          approvedDraft,
+          "Nadia",
+          pool,
+        ),
+      ).rejects.toThrow("INVOICE_IGNORED");
+
+      const excluded = await readPurchaseInvoiceWorkspace(pool);
+      expect(excluded.orderBalances[orderId]).toMatchObject({ billedHtCents: 0, settled: false });
+      expect(excluded.validatedInvoices.some((row) => row.id === ignoredId)).toBe(false);
+      expect(excluded.invoices.find((row) => row.id === originalId)?.duplicateIds).toEqual([]);
+      expect((await readValidatedPurchaseCosts(pool)).byChantier[chantierId]).toBeUndefined();
+
+      await publishPennylaneSnapshots(
+        "PAPOT LIBERAL",
+        { ...snapshots, supplier_invoices: [invoices[1]] },
+        pool,
+      );
+      expect((await readPurchaseInvoiceWorkspace(pool)).ignoredInvoices).toContainEqual(
+        expect.objectContaining({
+          id: ignoredId,
+          workflow: "IGNORED",
+          availableInPennylane: false,
+        }),
+      );
+      await publishPennylaneSnapshots("PAPOT LIBERAL", snapshots, pool);
+      expect((await readPurchaseInvoiceWorkspace(pool)).ignoredInvoices).toContainEqual(
+        expect.objectContaining({ id: ignoredId, workflow: "IGNORED", availableInPennylane: true }),
+      );
+      const staged = await pool.query(
+        "SELECT payload FROM papot_pennylane_staging WHERE resource = 'supplier_invoices' AND external_id = $1",
+        [ignoredId],
+      );
+      expect(staged.rows[0].payload).toEqual(invoices[0]);
+
+      await expect(
+        writePurchaseInvoiceAllocation(
+          "VALIDATE",
+          originalId,
+          0,
+          sourceRev,
+          draft(),
+          "Nadia",
+          pool,
+        ),
+      ).resolves.toMatchObject({ approved: { amountHtCents: 10000 } });
+      expect((await readPendingPurchaseInvoiceSummary(pool)).pending).toBe(0);
+      await writePurchaseInvoiceDisposition(
+        { action: "RESTORE" },
+        ignoredId,
+        2,
+        sourceRev,
+        "Nadia",
+        pool,
+      );
+      const restored = await readPurchaseInvoiceWorkspace(pool);
+      expect(restored.ignoredInvoices.some((row) => row.id === ignoredId)).toBe(false);
+      expect(restored.invoices.find((row) => row.id === ignoredId)).toMatchObject({
+        workflow: "DRAFT",
+        state: {
+          draft: approvedDraft,
+          approved: null,
+          history: [
+            { action: "IGNORE", actor: "Nadia", ignoreReason: "DUPLICATE" },
+            { action: "RESTORE", previousApproved: approval },
+          ],
+        },
+      });
+      expect((await readPendingPurchaseInvoiceSummary(pool)).pending).toBe(1);
+      expect((await readValidatedPurchaseCosts(pool)).byChantier[chantierId]).toBeUndefined();
+    } finally {
+      await pool.query(
+        "DELETE FROM papot_pennylane_purchase_allocations WHERE invoice_id IN ($1, $2)",
+        [ignoredId, originalId],
+      );
+      await pool.query(
+        "DELETE FROM papot_pennylane_supplier_invoice_archive WHERE invoice_id IN ($1, $2)",
+        [ignoredId, originalId],
+      );
+      await pool.query(
+        "DELETE FROM papot_pennylane_staging WHERE resource = 'supplier_invoices' AND external_id IN ($1, $2)",
+        [ignoredId, originalId],
+      );
+      await pool.query(
+        "UPDATE papot_purchase_orders_state SET payload=$1::jsonb WHERE scope='global'",
+        [JSON.stringify(previousOrders)],
+      );
+    }
+  });
+  it("n'affecte pas automatiquement un import écarté, même si les montants des deux imports diffèrent", async () => {
+    const ignoredId = "987654321094";
+    const originalId = "987654321095";
+    const common = { ...basePayload, invoice_number: "TEST-IGNORE-APRES-SYNCHRO" };
+    const invoices = [
+      { ...common, id: Number(ignoredId), currency_amount_before_tax: "88.00" },
+      { ...common, id: Number(originalId) },
+    ];
+    const snapshots = {
+      suppliers: [{ id: Number(supplier), name: "Fournisseur de test" }],
+      supplier_invoices: invoices,
+      customers: [],
+      customer_invoices: [],
+    };
+    const previousOrders = (
+      await pool.query<{ payload: object }>(
+        "SELECT payload FROM papot_purchase_orders_state WHERE scope = 'global'",
+      )
+    ).rows[0].payload;
+    try {
+      await publishPennylaneSnapshots("PAPOT LIBERAL", snapshots, pool);
+      const originalSource = (await readPurchaseInvoiceWorkspace(pool)).invoices.find(
+        (row) => row.id === ignoredId,
+      )!;
+      await writePurchaseInvoiceDisposition(
+        { action: "IGNORE", reason: "IMPORT_ERROR" },
+        ignoredId,
+        0,
+        originalSource.sourceRevision,
+        "Nadia",
+        pool,
+      );
+      await pool.query(
+        "UPDATE papot_purchase_orders_state SET payload=$1::jsonb WHERE scope='global'",
+        [
+          JSON.stringify({
+            ...previousOrders,
+            orders: [],
+            supplierPreferences: [
+              { supplierPennylaneId: supplier, defaultDestination: "GENERAL_EXPENSES" },
+            ],
+          }),
+        ],
+      );
+      await publishPennylaneSnapshots("PAPOT LIBERAL", snapshots, pool);
+      expect(
+        await autoAllocateImportedGeneralExpensesInvoices("PAPOT · Synchronisation", pool),
+      ).toMatchObject({ assigned: 1, matchingSupplierInvoices: 1 });
+      const workspace = await readPurchaseInvoiceWorkspace(pool);
+      expect(workspace.ignoredInvoices.find((row) => row.id === ignoredId)).toMatchObject({
+        amountHtCents: 8800,
+        state: { approved: null, ignoreReason: "IMPORT_ERROR" },
+      });
+      expect(workspace.validatedInvoices.some((row) => row.id === originalId)).toBe(true);
+      await writePurchaseInvoiceDisposition(
+        { action: "RESTORE" },
+        ignoredId,
+        1,
+        originalSource.sourceRevision,
+        "Nadia",
+        pool,
+      );
+      expect(
+        await autoAllocateImportedGeneralExpensesInvoices("PAPOT · Synchronisation", pool),
+      ).toMatchObject({ assigned: 0 });
+      expect(
+        (await readPurchaseInvoiceWorkspace(pool)).invoices.find((row) => row.id === ignoredId),
+      ).toMatchObject({ workflow: "TO_ALLOCATE", duplicateIds: [originalId] });
+    } finally {
+      for (const table of [
+        "papot_pennylane_purchase_allocations",
+        "papot_pennylane_supplier_invoice_archive",
+      ]) {
+        await pool.query(`DELETE FROM ${table} WHERE invoice_id IN ($1, $2)`, [
+          ignoredId,
+          originalId,
+        ]);
+      }
+      await pool.query(
+        "DELETE FROM papot_pennylane_staging WHERE resource = 'supplier_invoices' AND external_id IN ($1, $2)",
+        [ignoredId, originalId],
+      );
+      await pool.query(
+        "UPDATE papot_purchase_orders_state SET payload=$1::jsonb WHERE scope='global'",
+        [JSON.stringify(previousOrders)],
+      );
     }
   });
 });

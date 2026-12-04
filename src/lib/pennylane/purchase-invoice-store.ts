@@ -20,6 +20,7 @@ import {
   sourceRevision,
   supplierKey,
   type InvoiceAllocationDraft,
+  type InvoiceIgnoreReason,
   invoiceAllocationDraftSchema,
   type InvoiceAllocationState,
   type InvoiceSource,
@@ -30,6 +31,7 @@ type InvoiceRow = { external_id: string; payload: Record<string, unknown> };
 type AllocationRow = {
   invoice_id: string;
   version: number;
+  ignore_reason: InvoiceIgnoreReason | null;
   draft: InvoiceAllocationDraft | null;
   approved: ApprovedInvoiceAllocation | null;
   history: InvoiceAllocationState["history"];
@@ -81,6 +83,7 @@ function stateOf(row: AllocationRow | undefined): InvoiceAllocationState | null 
         draft: row.draft,
         approved: row.approved,
         history: row.history,
+        ignoreReason: row.ignore_reason,
         updatedAt: row.updated_at.toISOString(),
       }
     : null;
@@ -140,7 +143,10 @@ export async function readPendingPurchaseInvoiceSummary(
     SELECT s.external_id, s.payload, a.draft, a.approved
     FROM (
       SELECT external_id, payload FROM papot_pennylane_staging
-      WHERE resource = 'supplier_invoices'
+      WHERE resource = 'supplier_invoices' AND NOT EXISTS (
+        SELECT 1 FROM papot_pennylane_purchase_allocations
+        WHERE invoice_id = external_id AND ignore_reason IS NOT NULL
+      )
       ORDER BY external_id DESC LIMIT 501
     ) s
     LEFT JOIN papot_pennylane_purchase_allocations a ON a.invoice_id = s.external_id
@@ -171,6 +177,8 @@ export async function readPendingPurchaseInvoiceSummary(
 export type PurchaseInvoiceWorkspaceData = {
   invoices: PurchaseInvoiceListItem[];
   validatedInvoices: PurchaseInvoiceListItem[];
+  ignoredInvoices: PurchaseInvoiceListItem[];
+  ignoredTruncated: boolean;
   suppliers: Array<{ id: string; name: string }>;
   chantiers: Array<{ id: string; name: string; status: string }>;
   orders: PurchaseOrder[];
@@ -192,6 +200,7 @@ export async function readPurchaseInvoiceWorkspace(
   const [
     invoiceRows,
     validatedRows,
+    ignoredRows,
     supplierRows,
     allocationRows,
     ordersResult,
@@ -199,7 +208,12 @@ export async function readPurchaseInvoiceWorkspace(
     stateResult,
   ] = await Promise.all([
     pool.query<InvoiceRow>(
-      "SELECT external_id, payload FROM papot_pennylane_staging WHERE resource = 'supplier_invoices' ORDER BY external_id DESC LIMIT 501",
+      `SELECT external_id, payload FROM papot_pennylane_staging
+       WHERE resource = 'supplier_invoices' AND NOT EXISTS (
+         SELECT 1 FROM papot_pennylane_purchase_allocations
+         WHERE invoice_id = external_id AND ignore_reason IS NOT NULL
+       )
+       ORDER BY external_id DESC LIMIT 501`,
     ),
     pool.query<InvoiceRow & { source_current: boolean }>(`
         SELECT a.invoice_id AS external_id, COALESCE(s.payload, h.payload) AS payload,
@@ -208,9 +222,20 @@ export async function readPurchaseInvoiceWorkspace(
         LEFT JOIN papot_pennylane_staging s
           ON s.resource = 'supplier_invoices' AND s.external_id = a.invoice_id
         LEFT JOIN papot_pennylane_supplier_invoice_archive h ON h.invoice_id = a.invoice_id
-        WHERE a.approved IS NOT NULL
+        WHERE a.approved IS NOT NULL AND a.ignore_reason IS NULL
           AND (s.external_id IS NOT NULL OR h.invoice_id IS NOT NULL)
         ORDER BY a.updated_at DESC LIMIT 501
+      `),
+    pool.query<InvoiceRow & { source_current: boolean }>(`
+        SELECT a.invoice_id AS external_id, COALESCE(s.payload, h.payload) AS payload,
+               (s.external_id IS NOT NULL) AS source_current
+        FROM papot_pennylane_purchase_allocations a
+        LEFT JOIN papot_pennylane_staging s
+          ON s.resource = 'supplier_invoices' AND s.external_id = a.invoice_id
+        LEFT JOIN papot_pennylane_supplier_invoice_archive h ON h.invoice_id = a.invoice_id
+        WHERE a.ignore_reason IS NOT NULL
+          AND (s.external_id IS NOT NULL OR h.invoice_id IS NOT NULL)
+        ORDER BY a.updated_at DESC, a.invoice_id DESC LIMIT 501
       `),
     pool.query<InvoiceRow>(
       "SELECT external_id, payload FROM papot_pennylane_staging WHERE resource = 'suppliers' ORDER BY external_id LIMIT 20001",
@@ -254,6 +279,7 @@ export async function readPurchaseInvoiceWorkspace(
     { billedHtCents: number; settled: boolean; invoiceCount: number }
   >();
   for (const state of states.values()) {
+    if (state?.ignoreReason) continue;
     for (const link of state?.approved?.draft.orderLinks ?? []) {
       const row = usage.get(link.orderId) ?? { billedHtCents: 0, settled: false, invoiceCount: 0 };
       row.billedHtCents += link.appliedHtCents;
@@ -322,6 +348,10 @@ export async function readPurchaseInvoiceWorkspace(
     validatedInvoices: validatedSources.map((row) =>
       toListItem(row.source, row.availableInPennylane),
     ),
+    ignoredInvoices: ignoredRows.rows
+      .slice(0, 500)
+      .map((row) => toListItem(invoiceSource(row, bySupplierId), row.source_current)),
+    ignoredTruncated: ignoredRows.rows.length > 500,
     suppliers,
     orders,
     orderBalances,
@@ -371,6 +401,7 @@ export async function writePurchaseInvoiceAllocation(
       [invoiceId],
     );
     const previous = stored.rows[0];
+    if (previous?.ignore_reason) throw new Error("INVOICE_IGNORED");
     if ((previous?.version ?? 0) !== expectedVersion) throw new Error("INVOICE_VERSION_CONFLICT");
     const [siteResult, orderResult] = await Promise.all([
       client.query<{ payload: unknown }>(
@@ -404,7 +435,11 @@ export async function writePurchaseInvoiceAllocation(
       assertInvoiceComplete(draft, source.amountHtCents);
       if (duplicateKey(source)) {
         const siblings = await client.query<InvoiceRow>(
-          "SELECT external_id, payload FROM papot_pennylane_staging WHERE resource = 'supplier_invoices' AND external_id <> $1",
+          `SELECT external_id, payload FROM papot_pennylane_staging
+           WHERE resource = 'supplier_invoices' AND external_id <> $1 AND NOT EXISTS (
+             SELECT 1 FROM papot_pennylane_purchase_allocations
+             WHERE invoice_id = external_id AND ignore_reason IS NOT NULL
+           )`,
           [invoiceId],
         );
         const duplicateExists = siblings.rows.some(
@@ -465,6 +500,89 @@ export async function writePurchaseInvoiceAllocation(
       history,
       updatedAt: now,
     };
+  }, pool);
+}
+
+export type PurchaseInvoiceDisposition =
+  | { action: "IGNORE"; reason: InvoiceIgnoreReason }
+  | { action: "RESTORE" };
+
+export async function writePurchaseInvoiceDisposition(
+  change: PurchaseInvoiceDisposition,
+  invoiceId: string,
+  expectedVersion: number,
+  expectedRevision: string,
+  actor: string,
+  pool: Pool = getServerDbPool(),
+): Promise<void> {
+  await runServerDbMigrations(pool);
+  await withServerDbTransaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock($1)", ["7332170416238558"]);
+    const stored = await client.query<AllocationRow>(
+      "SELECT * FROM papot_pennylane_purchase_allocations WHERE invoice_id = $1 FOR UPDATE",
+      [invoiceId],
+    );
+    const previous = stored.rows[0];
+    if ((previous?.version ?? 0) !== expectedVersion) throw new Error("INVOICE_VERSION_CONFLICT");
+    const result = await client.query<InvoiceRow & { current_source: boolean }>(
+      `SELECT external_id, payload, true AS current_source FROM papot_pennylane_staging
+       WHERE resource = 'supplier_invoices' AND external_id = $1
+       UNION ALL
+       SELECT invoice_id AS external_id, payload, false AS current_source
+       FROM papot_pennylane_supplier_invoice_archive
+       WHERE invoice_id = $1 AND NOT EXISTS (
+         SELECT 1 FROM papot_pennylane_staging
+         WHERE resource = 'supplier_invoices' AND external_id = $1
+       )`,
+      [invoiceId],
+    );
+    const row = result.rows[0];
+    if (!row || (change.action === "RESTORE" && !row.current_source))
+      throw new Error("INVOICE_NOT_IMPORTED");
+    if (invoiceSource(row, new Map()).sourceRevision !== expectedRevision)
+      throw new Error("INVOICE_SOURCE_CHANGED");
+    const isIgnoring = change.action === "IGNORE";
+    if (Boolean(previous?.ignore_reason) === isIgnoring)
+      throw new Error("INVOICE_VERSION_CONFLICT");
+    if (isIgnoring) {
+      // Preserve source information for the ignored tab even if a future sync
+      // no longer returns this invoice. Never write anything to Pennylane.
+      await client.query(
+        `INSERT INTO papot_pennylane_supplier_invoice_archive (invoice_id, payload, last_seen_at)
+         SELECT external_id, payload, synced_at FROM papot_pennylane_staging
+         WHERE resource = 'supplier_invoices' AND external_id = $1
+         ON CONFLICT (invoice_id) DO UPDATE SET
+           payload = EXCLUDED.payload, last_seen_at = EXCLUDED.last_seen_at`,
+        [invoiceId],
+      );
+    }
+    const version = expectedVersion + 1;
+    const history = [
+      ...(previous?.history ?? []),
+      {
+        at: new Date().toISOString(),
+        actor,
+        action: change.action,
+        version,
+        ignoreReason: isIgnoring ? change.reason : previous?.ignore_reason,
+        previousApproved: previous?.approved ?? null,
+      },
+    ];
+    // On restore, keep the draft but require a new validation. The old approval
+    // is in history; this prevents silently re-counting a repaired duplicate.
+    await client.query(
+      `INSERT INTO papot_pennylane_purchase_allocations
+         (invoice_id, version, ignore_reason, history)
+       VALUES ($1, $2, $3, $4::jsonb)
+       ON CONFLICT (invoice_id) DO UPDATE SET
+         version = EXCLUDED.version, ignore_reason = EXCLUDED.ignore_reason,
+         history = EXCLUDED.history, updated_at = NOW(),
+         approved = CASE WHEN EXCLUDED.ignore_reason IS NULL THEN NULL
+                    ELSE papot_pennylane_purchase_allocations.approved END,
+         draft = COALESCE(papot_pennylane_purchase_allocations.draft,
+                          papot_pennylane_purchase_allocations.approved->'draft')`,
+      [invoiceId, version, isIgnoring ? change.reason : null, JSON.stringify(history)],
+    );
   }, pool);
 }
 
@@ -531,7 +649,7 @@ export async function autoAllocateImportedGeneralExpensesInvoices(
       ]),
     );
     const result = await client.query<InvoiceRow & { stored_invoice_id: string | null }>(
-      "SELECT s.external_id, s.payload, a.invoice_id AS stored_invoice_id FROM papot_pennylane_staging s LEFT JOIN papot_pennylane_purchase_allocations a ON a.invoice_id = s.external_id WHERE s.resource = 'supplier_invoices' ORDER BY s.external_id",
+      "SELECT s.external_id, s.payload, a.invoice_id AS stored_invoice_id FROM papot_pennylane_staging s LEFT JOIN papot_pennylane_purchase_allocations a ON a.invoice_id = s.external_id WHERE s.resource = 'supplier_invoices' AND a.ignore_reason IS NULL ORDER BY s.external_id",
     );
     const relevantOrders = purchaseState.orders.filter(
       (order) =>
@@ -639,7 +757,8 @@ export async function readValidatedPurchaseCosts(pool: Pool = getServerDbPool())
       ON s.resource = 'supplier_invoices' AND s.external_id = a.invoice_id
     LEFT JOIN papot_pennylane_supplier_invoice_archive h
       ON h.invoice_id = a.invoice_id
-    WHERE a.approved IS NOT NULL AND (s.external_id IS NOT NULL OR h.invoice_id IS NOT NULL)
+    WHERE a.approved IS NOT NULL AND a.ignore_reason IS NULL
+      AND (s.external_id IS NOT NULL OR h.invoice_id IS NOT NULL)
   `);
   const byChantier: Record<string, number> = {};
   const provisionalByChantier: Record<string, boolean> = {};

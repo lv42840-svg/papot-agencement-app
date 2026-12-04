@@ -47,7 +47,7 @@ export async function publishPennylaneSnapshots(
     await client.query("SELECT pg_advisory_xact_lock($1)", ["7332170416238558"]);
     for (const resource of PENNYLANE_RESOURCES) {
       if (resource === "supplier_invoices") {
-        // Retain only invoices already approved in PAPOT before replacing the
+        // Retain invoices approved or explicitly ignored in PAPOT before replacing the
         // snapshot. This does not duplicate their financial allocation.
         await client.query(`
           INSERT INTO papot_pennylane_supplier_invoice_archive
@@ -55,7 +55,7 @@ export async function publishPennylaneSnapshots(
           SELECT s.external_id, s.payload, s.synced_at
           FROM papot_pennylane_staging s
           INNER JOIN papot_pennylane_purchase_allocations a
-            ON a.invoice_id = s.external_id AND a.approved IS NOT NULL
+            ON a.invoice_id = s.external_id AND (a.approved IS NOT NULL OR a.ignore_reason IS NOT NULL)
           WHERE s.resource = 'supplier_invoices'
           ON CONFLICT (invoice_id) DO UPDATE SET
             payload = EXCLUDED.payload,
