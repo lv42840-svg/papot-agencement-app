@@ -19,7 +19,6 @@ import {
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { buildQuoteDocumentDataFromPayloads } from "@/lib/quotes/document-data-mapping";
 import { archiveFinalQuotePdf, nextFinalQuoteNumber } from "@/lib/quotes/final-pdf-archive";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
 import { createQuoteEmailSettingsRepository } from "@/lib/quote-email-settings/create-repository";
@@ -31,7 +30,7 @@ import {
   markNativeQuoteValidatedWithFinalPdf,
 } from "@/lib/quotes/send";
 import type { NativeQuotesPayload } from "@/lib/quotes/store";
-import { renderQuoteWordV2PdfWithPhotos } from "@/lib/quotes/word-v2-pdf";
+import { renderCustomerQuotePdf } from "@/lib/quotes/render-document-pdf";
 import { loadQuoteWordV2Template } from "@/lib/quotes/word-v2-template-runtime";
 
 export const runtime = "nodejs";
@@ -40,6 +39,10 @@ export const dynamic = "force-dynamic";
 const sendQuoteSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("VALIDATE"),
+  }),
+  z.object({
+    mode: z.literal("EXTERNAL_SENT"),
+    followUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   }),
   z.object({
     mode: z.literal("SEND"),
@@ -112,18 +115,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ quo
     const now = new Date();
     const quotesRepository = createQuotesRepository();
     const commercialRepository = createCommercialRepository();
-    const clientsRepository = await createClientsRepository();
-    const companyProfileRepository = createCompanyProfileRepository();
-    const emailSettingsRepository = createQuoteEmailSettingsRepository();
-    const transport = await createCommercialDocumentTransport({
-      displayName: quoteContext.user.displayName,
-    });
-    const [clients, companyProfile, template, emailSettings] = await Promise.all([
-      clientsRepository.load(),
-      companyProfileRepository.load(),
-      loadQuoteWordV2Template(),
-      emailSettingsRepository.load(),
-    ]);
+    const emailSettings =
+      input.mode === "SEND" ? await createQuoteEmailSettingsRepository().load() : null;
 
     const mutation = await quotesRepository.mutate(async (payload) => {
       assertQuoteRevision(payload, quoteId, expectedRevision);
@@ -138,26 +131,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ quo
       if (!commercialCase) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
 
       if (quote.status === "FROZEN") {
-        if (input.mode !== "SEND") throw new Error("QUOTE_NOT_EDITABLE");
+        if (input.mode === "VALIDATE") throw new Error("QUOTE_NOT_EDITABLE");
         if (!quote.finalPdf) throw new Error("QUOTE_NOT_FROZEN");
-        const pdfBytes = await transport.store.readBytes(
-          quote.finalPdf.storagePath,
-          quote.finalPdf.sha256,
-        );
-        await sendQuoteEmail(
-          {
-            to: input.email.to,
-            subject: input.email.subject,
-            body: input.email.body,
-            pdfFileName: quote.finalPdf.fileName,
-            pdfBytes,
-          },
-          {
-            fromEmail: emailSettings.fromEmail,
-            ccEmail: emailSettings.ccEmail,
-            replyToEmail: emailSettings.replyToEmail,
-          },
-        );
+        if (input.mode === "SEND" && emailSettings) {
+          const transport = await createCommercialDocumentTransport({
+            displayName: quoteContext.user.displayName,
+          });
+          const pdfBytes = await transport.store.readBytes(
+            quote.finalPdf.storagePath,
+            quote.finalPdf.sha256,
+          );
+          await sendQuoteEmail(
+            {
+              to: input.email.to,
+              subject: input.email.subject,
+              body: input.email.body,
+              pdfFileName: quote.finalPdf.fileName,
+              pdfBytes,
+            },
+            {
+              fromEmail: emailSettings.fromEmail,
+              ccEmail: emailSettings.ccEmail,
+              replyToEmail: emailSettings.replyToEmail,
+            },
+          );
+        }
         const sent = markFrozenNativeQuoteSent(payload, quoteId, input.followUpDate, actor, now);
 
         await commercialRepository.mutate((commercialPayload) => {
@@ -187,15 +185,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ quo
       }
 
       if (quote.status !== "DRAFT") throw new Error("QUOTE_NOT_EDITABLE");
+      if (input.mode === "EXTERNAL_SENT") throw new Error("QUOTE_NOT_FROZEN");
+
+      const clientsRepository = await createClientsRepository();
+      const [clients, companyProfile, template, transport] = await Promise.all([
+        clientsRepository.load(),
+        createCompanyProfileRepository().load(),
+        loadQuoteWordV2Template(),
+        createCommercialDocumentTransport({ displayName: quoteContext.user.displayName }),
+      ]);
 
       const issueYear = Number(quote.model.issueDate.slice(0, 4));
       const quoteNumber = nextFinalQuoteNumber(payload, issueYear);
-      const document = buildQuoteDocumentDataFromPayloads(
-        { quoteId, quoteNumber },
+      const generated = await renderCustomerQuotePdf(
+        quoteId,
+        quoteNumber,
         { quotes: payload, clients, commercial, companyProfile },
-      );
-      const generated = await renderQuoteWordV2PdfWithPhotos(template, document, (photo) =>
-        transport.store.readBytes(photo.storagePath, photo.sha256),
+        template,
+        (photo) => transport.store.readBytes(photo.storagePath, photo.sha256),
       );
       const linkedChantier = (await createChantiersRepository().load()).chantiers.find(
         (item) => item.sourceCommercialCaseId === commercialCase.id,
@@ -224,7 +231,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ quo
         };
       }
 
-      if (input.mode === "SEND") {
+      if (input.mode === "SEND" && emailSettings) {
         await sendQuoteEmail(
           {
             to: input.email.to,

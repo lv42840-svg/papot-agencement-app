@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { CommercialCase } from "@/lib/commercial/domain";
+import { commercialHasSignedQuote, type CommercialCase } from "@/lib/commercial/domain";
 import { parseChantiersPayload, type ChantierRecord, type ChantiersPayload } from "./domain";
 
 export const launchChantierFromAffairSchema = z.object({
@@ -41,6 +41,7 @@ export function launchChantierFromAffair(
   // documents remain valid context for older affairs.
   const historicalQuote = hasHistoricalDocument(affair, "QUOTE");
   const nativeQuote = affair.retainedQuoteIds.length > 0;
+  const signedQuotePresent = commercialHasSignedQuote(affair);
   const historicalCosting = hasHistoricalDocument(affair, "COSTING");
   const timestamp = now.toISOString();
   const launchYear = now.getFullYear();
@@ -74,7 +75,7 @@ export function launchChantierFromAffair(
     launchYear,
     launchDocuments: {
       quote: nativeQuote || historicalQuote ? "PRESENT" : "MISSING_DECLARED",
-      signedQuote: "MISSING_DECLARED",
+      signedQuote: signedQuotePresent ? "PRESENT" : "MISSING_DECLARED",
       costing: historicalCosting ? "PRESENT" : "MISSING_DECLARED",
     },
     signedQuoteReminder: false,

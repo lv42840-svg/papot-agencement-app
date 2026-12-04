@@ -18,6 +18,7 @@ import {
 } from "@/components/quote-lifecycle-actions";
 import { QuotePricingAdjustmentsEditor } from "@/components/quote-pricing-adjustments-editor";
 import { QuoteRichTextLayer } from "@/components/quote-rich-text-layer";
+import { QuotePdfPreview } from "@/components/quote-pdf-preview";
 import { QuoteSendAction } from "@/components/quote-send-action";
 import { QuoteStructuredLinesRichEditor } from "@/components/quote-structured-lines-rich-editor";
 import { calculateQuoteAdjustedPricing } from "@/lib/quotes/adjustments";
@@ -223,6 +224,7 @@ export function QuoteDirectEditor({
               currentAffairClientId={currentAffairClientId}
               currentAffairIsActive={currentAffairIsActive}
             />
+            <QuotePdfPreview key={`${quote.id}:${quote.updatedAt}`} quote={quote} />
             {emailSettings && (
               <QuoteSendAction
                 quote={quote}

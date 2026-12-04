@@ -258,7 +258,46 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await expect(page.getByText("Tasseau chêne", { exact: true })).toHaveCount(2);
   await page.reload();
   await expect(page.getByText("Tasseau chêne", { exact: true })).toHaveCount(2);
+  const previewPath = `/api/desktop/quotes/${quoteId}/preview`;
+  expect((await request.get(previewPath)).status()).toBe(401);
+  expect(
+    (await page.request.get(previewPath, { headers: { "If-Match": '"stale"' } })).status(),
+  ).toBe(409);
+  await page.getByRole("button", { name: "Aperçu PDF", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Complète les dates" })).toBeVisible();
+
+  await post("/api/admin/company-profile", { name: "PAPOT Test" });
+  const schedule = await page.request.patch(`/api/desktop/quotes/${quoteId}/legal`, {
+    headers: { "If-Match": `"${(await readQuote()).updatedAt}"` },
+    data: {
+      action: "updateWorkSchedule",
+      schedule: { startDate: "2026-12-10", endDate: "2026-12-12", duration: "3 jours" },
+    },
+  });
+  expect(schedule.ok(), await schedule.text()).toBeTruthy();
+  await page.reload();
   const savedQuote = await readQuote();
+  const pdfResponse = page.waitForResponse(
+    (response) => response.url().endsWith(previewPath) && response.request().method() === "GET",
+  );
+  await page.getByRole("button", { name: "Aperçu PDF", exact: true }).click();
+  const pdf = await pdfResponse;
+  expect(pdf.ok(), pdf.ok() ? "" : await pdf.text()).toBeTruthy();
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect(pdf.headers()["cache-control"]).toContain("no-store");
+  const preview = page.getByRole("dialog", { name: "Aperçu PDF du devis" });
+  await expect(preview.getByText("Brouillon · sans numéro définitif · non envoyé")).toBeVisible();
+  await expect(preview.locator("iframe")).toHaveAttribute("src", /^blob:/);
+  const pdfSignature = await preview.locator("iframe").evaluate(async (frame) => {
+    const response = await fetch((frame as HTMLIFrameElement).src);
+    const bytes = await response.arrayBuffer();
+    return new TextDecoder().decode(bytes.slice(0, 5));
+  });
+  expect(pdfSignature).toBe("%PDF-");
+  await preview.getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(preview).not.toBeVisible();
+  expect(savedQuote).toMatchObject({ status: "DRAFT", finalPdf: null, sentAt: null });
+  expect(await readQuote()).toEqual(savedQuote);
   const source = savedQuote.model.items.find(
     (item: { description?: string }) => item.description === "Meuble source",
   );
@@ -371,6 +410,129 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
       after.payload.cases.find((item: { id: string }) => item.id === current.id),
     ).toMatchObject({ status: "CONFIRMED", clientId: client.focusClientId });
   }
+  await page.goto(`/devis/${quoteId}`);
+  const rejectUnvalidated = await page.request.post(`/api/desktop/quotes/${quoteId}/send`, {
+    headers: { "If-Match": `"${(await readQuote()).updatedAt}"` },
+    data: { mode: "EXTERNAL_SENT", followUpDate: "2026-12-15" },
+  });
+  expect(rejectUnvalidated.status()).toBe(409);
+  await page.getByRole("button", { name: "Valider pour envoi hors appli", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Valider le PDF pour téléchargement", exact: true })
+    .click();
+  const download = page.getByRole("link", { name: "Télécharger le PDF définitif" });
+  await expect(download).toBeVisible();
+  const frozen = await readQuote();
+  expect(frozen).toMatchObject({
+    status: "FROZEN",
+    sentAt: null,
+    followUpDate: null,
+    finalPdf: { quoteNumber: expect.stringMatching(/^D-/) },
+  });
+  const href = await download.getAttribute("href");
+  const finalDownload = await page.request.get(href!);
+  expect(finalDownload.ok(), finalDownload.ok() ? "" : await finalDownload.text()).toBeTruthy();
+  expect(finalDownload.headers()["content-disposition"]).toContain("attachment");
+  const finalBytes = await finalDownload.body();
+  expect(finalBytes.subarray(0, 5).toString()).toBe("%PDF-");
+  const frozenPreview = await page.request.get(previewPath, {
+    headers: { "If-Match": `"${frozen.updatedAt}"` },
+  });
+  expect(frozenPreview.ok()).toBeTruthy();
+  expect(await frozenPreview.body()).toEqual(finalBytes);
+  await page.getByRole("button", { name: "Marquer envoyé hors appli", exact: true }).click();
+  await page.getByLabel("Date de relance obligatoire").fill("2026-12-15");
+  await page.getByRole("button", { name: "Confirmer l’envoi hors appli", exact: true }).click();
+  await expect(page.getByText(/relance prévue le 2026-12-15/)).toBeVisible();
+  expect(await readQuote()).toMatchObject({
+    status: "SENT",
+    sentAt: expect.any(String),
+    followUpDate: "2026-12-15",
+    finalPdf: frozen.finalPdf,
+  });
+
+  const beforeSignedUpload = await readQuote();
+  await page.goto(`/chantiers/${first.focusChantierId}`);
+  await page.getByRole("button", { name: /^Devis/ }).click();
+  await expect(page.getByText("Devis signé manquant", { exact: true })).toBeVisible();
+  await page.getByLabel(/PDF signé : Devis navigateur audit/).setInputFiles({
+    name: "Devis signé retour client.pdf",
+    mimeType: "application/pdf",
+    buffer: finalBytes,
+  });
+  await expect(page.getByText("Devis signé déposé.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Devis signé manquant", { exact: true })).toHaveCount(0);
+  const documents = (
+    await (await page.request.get("/api/desktop/commercial")).json()
+  ).payload.cases.find((item: { id: string }) => item.id === affair.focusCaseId).documents;
+  expect(documents).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: frozen.finalPdf.commercialDocumentId, isSignedQuote: false }),
+      expect.objectContaining({ isSignedQuote: true, signedQuoteId: quoteId }),
+    ]),
+  );
+  expect(await readQuote()).toEqual(beforeSignedUpload);
+
+  const prelaunch = await post("/api/desktop/commercial", {
+    action: "create",
+    name: "Affaire avant lancement",
+    existingClientId: client.focusClientId,
+    reviewDate: "2026-01-01",
+  });
+  const prelaunchId = prelaunch.focusCaseId;
+  async function getPrelaunchAffair() {
+    const data = await (await page.request.get("/api/desktop/commercial")).json();
+    return data.payload.cases.find((item: { id: string }) => item.id === prelaunchId);
+  }
+  await post("/api/desktop/commercial", {
+    action: "setStatus",
+    caseId: prelaunchId,
+    status: "CONFIRMED",
+    plannedInstallDate: "2026-12-10",
+    confirmWithoutQuote: true,
+    expectedUpdatedAt: (await getPrelaunchAffair()).updatedAt,
+  });
+  await page.goto("/chantiers");
+  await page.getByRole("button", { name: /Affaire avant lancement/ }).click();
+  const launchButton = page.getByRole("button", { name: "Lancer le chantier", exact: true });
+  const launchSignedPdf = page.getByLabel("PDF du devis signé pour le lancement");
+  await expect(launchButton).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Déposer le devis signé", exact: true }),
+  ).toBeVisible();
+  await launchSignedPdf.setInputFiles({
+    name: "Pas un PDF.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("pas un PDF"),
+  });
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Choisis un fichier PDF valide." }),
+  ).toBeVisible();
+  await expect(launchButton).toBeDisabled();
+  await launchSignedPdf.setInputFiles({
+    name: "Devis signé avant lancement.pdf",
+    mimeType: "application/pdf",
+    buffer: finalBytes,
+  });
+  await expect(launchButton).toBeEnabled();
+  const signedBeforeLaunch = (await getPrelaunchAffair()).documents[0];
+  expect(signedBeforeLaunch).toMatchObject({ isSignedQuote: true, category: "QUOTE" });
+  expect(signedBeforeLaunch.storagePath).toMatch(/^Commercial\//);
+  await launchButton.click();
+  await expect(page).toHaveURL(`/chantiers/${prelaunchId}`);
+  const afterLaunchDoc = (await getPrelaunchAffair()).documents[0];
+  expect(afterLaunchDoc).toMatchObject({ id: signedBeforeLaunch.id, isSignedQuote: true });
+  expect(afterLaunchDoc.storagePath).toMatch(/^Chantier\//);
+  const deployedFile = await page.request.get(
+    `/api/desktop/commercial/${prelaunchId}/documents/${afterLaunchDoc.id}?download=1`,
+  );
+  expect(deployedFile.ok()).toBeTruthy();
+  expect(await deployedFile.body()).toEqual(finalBytes);
+  const chantierAfterLaunch = (
+    await (await page.request.get("/api/desktop/chantiers")).json()
+  ).payload.chantiers.find((item: { id: string }) => item.id === prelaunchId);
+  expect(chantierAfterLaunch.launchDocuments.signedQuote).toBe("PRESENT");
+
   // A chantier from an affaire without a retained quote opens the same editor.
   // The full preparation, money and approval path was exercised above.
   await page.goto("/facturation");

@@ -3,6 +3,7 @@ import { canonicalFolderPath } from "@/lib/chantiers/folder-template";
 import { loadChantierFolderTemplate } from "@/lib/chantiers/folder-template-storage";
 
 import { randomUUID } from "node:crypto";
+import { assertSignedQuotePdf } from "@/lib/quotes/signed-document";
 import type { ServerFileStore } from "@/lib/server-files/storage";
 import {
   commercialDocumentCategorySchema,
@@ -26,6 +27,7 @@ export type CommercialDocumentUploadOptions = {
   variantLabel?: string | null;
   isCurrent?: boolean;
   isSignedQuote?: boolean;
+  signedQuote?: { id?: string; storageLabel: string };
 };
 
 function validateFiles(files: File[]): void {
@@ -73,13 +75,17 @@ export async function uploadCommercialDocuments(
   const uploaded: CommercialDocument[] = [];
   const template = params.businessFolder ? await loadChantierFolderTemplate() : null;
 
-  if (params.options.isSignedQuote && category !== "QUOTE") {
+  if ((params.options.isSignedQuote || params.options.signedQuote) && category !== "QUOTE") {
     throw new Error("COMMERCIAL_SIGNED_QUOTE_CATEGORY_INVALID");
   }
 
   try {
     for (const file of params.files) {
       const id = randomUUID();
+      const signedQuote = params.options.signedQuote;
+      const storageFileName = signedQuote
+        ? `${commercialDocumentFileName(signedQuote.storageLabel).slice(0, 130)} - signé - ${id.slice(0, 8)}.pdf`
+        : file.name;
       const storagePath = params.businessFolder
         ? [
             params.businessFolder,
@@ -87,22 +93,23 @@ export async function uploadCommercialDocuments(
               template!,
               "Devis-Chiffrage/" + commercialDocumentFolderName(category),
             ),
-            commercialDocumentFileName(file.name),
+            commercialDocumentFileName(storageFileName),
           ].join("/")
         : commercialDocumentStoragePath({
             creationYear: params.creationYear,
             clientName: params.clientName,
             caseName: params.caseName,
             category,
-            fileName: file.name,
+            fileName: storageFileName,
           });
       const bytes = Buffer.from(await file.arrayBuffer());
+      if (signedQuote) assertSignedQuotePdf(bytes);
       const written = await transport.store.writeBytes(storagePath, bytes);
 
       uploaded.push({
         id,
         fileName: file.name,
-        contentType: file.type || "application/octet-stream",
+        contentType: signedQuote ? "application/pdf" : file.type || "application/octet-stream",
         sizeBytes: written.sizeBytes,
         sha256: written.sha256,
         storagePath: written.storagePath,
@@ -110,7 +117,8 @@ export async function uploadCommercialDocuments(
         versionLabel: params.options.versionLabel?.trim() || null,
         variantLabel: params.options.variantLabel?.trim() || null,
         isCurrent: params.options.isCurrent ?? true,
-        isSignedQuote: params.options.isSignedQuote ?? false,
+        isSignedQuote: !!signedQuote || (params.options.isSignedQuote ?? false),
+        ...(signedQuote?.id ? { signedQuoteId: signedQuote.id } : {}),
         uploadedAt: now.toISOString(),
         uploadedByName: transport.displayName,
       });

@@ -7,8 +7,11 @@ import {
   listCanonicalCommercialClients,
 } from "@/lib/commercial/client-integration";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
+import { createQuotesRepository } from "@/lib/quotes/create-repository";
+import { requireSignedQuote } from "@/lib/quotes/signed-document";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { chantierStorageFolder } from "@/lib/chantiers/folder-lifecycle";
+import type { CommercialDocumentUploadOptions } from "@/lib/commercial/document-storage";
 import { createCommercialDocumentTransport } from "@/lib/commercial/document-file-runtime";
 import {
   cleanupCommercialDocuments,
@@ -65,7 +68,14 @@ async function snapshot(
 function statusFor(code: string): number {
   const requestStatus = desktopRequestErrorStatus(code);
   if (requestStatus) return requestStatus;
-  if (code === "COMMERCIAL_CASE_NOT_FOUND") return 404;
+  if (code === "COMMERCIAL_CASE_NOT_FOUND" || code === "COMMERCIAL_SIGNED_QUOTE_NOT_FOUND")
+    return 404;
+  if (
+    code === "COMMERCIAL_SIGNED_QUOTE_NOT_FINAL" ||
+    code === "COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY" ||
+    code === "COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE"
+  )
+    return 409;
   if (code === "COMMERCIAL_LOCKED") return 423;
   if (code === "SERVER_FILE_ROOT_UNAVAILABLE") return 503;
   if (code.includes("INTEGRITY") || code.includes("CUTOVER_VALIDATION")) return 500;
@@ -93,6 +103,8 @@ export async function POST(request: Request, context: RouteContext) {
     const variantLabel = String(form.get("variantLabel") ?? "").trim();
     const isCurrent = String(form.get("isCurrent") ?? "1") !== "0";
     const isSignedQuote = String(form.get("isSignedQuote") ?? "0") === "1";
+    const signedQuoteId = String(form.get("signedQuoteId") ?? "").trim();
+    const launchSignedQuote = String(form.get("launchSignedQuote") ?? "0") === "1";
     const expectedUpdatedAt = String(form.get("expectedUpdatedAt") ?? "").trim();
     if (!expectedUpdatedAt) throw new Error("COMMERCIAL_VERSION_REQUIRED");
 
@@ -107,6 +119,47 @@ export async function POST(request: Request, context: RouteContext) {
     const chantier = (await createChantiersRepository().load()).chantiers.find(
       (candidate) => candidate.sourceCommercialCaseId === item.id,
     );
+    const options: CommercialDocumentUploadOptions = {
+      category,
+      versionLabel,
+      variantLabel,
+      isCurrent,
+      isSignedQuote,
+    };
+    if (launchSignedQuote) {
+      await requireModuleRequestContext("chantiers", "READ");
+      if (chantier || item.status !== "CONFIRMED" || signedQuoteId) {
+        throw new Error("COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE");
+      }
+      if (files.length !== 1 || category !== "QUOTE") {
+        throw new Error("COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED");
+      }
+      options.signedQuote = { storageLabel: "Devis" };
+      options.isCurrent = false;
+      options.isSignedQuote = true;
+    } else if (signedQuoteId) {
+      await requireModuleRequestContext("chantiers", "READ");
+      await requireModuleRequestContext("quotes", "READ");
+      if (!chantier || chantier.status === "ARCHIVED" || chantier.status === "CANCELLED") {
+        throw new Error("COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY");
+      }
+      if (files.length !== 1 || category !== "QUOTE") {
+        throw new Error("COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED");
+      }
+      const quotes = await createQuotesRepository().load();
+      const quote = requireSignedQuote(
+        quotes.quotes.find((candidate) => candidate.id === signedQuoteId),
+        caseId,
+      );
+      options.signedQuote = {
+        id: quote.id,
+        storageLabel: `Devis ${quote.finalPdf?.quoteNumber} - ${quote.variantName} - V${quote.version}`,
+      };
+      options.variantLabel = quote.variantName.slice(0, 80);
+      options.versionLabel = `V${quote.version}`;
+      options.isCurrent = false;
+      options.isSignedQuote = true;
+    }
     const actor = { userId: owner.userId, displayName: owner.displayName };
     const transport = await createCommercialDocumentTransport({
       displayName: user.displayName,
@@ -120,13 +173,16 @@ export async function POST(request: Request, context: RouteContext) {
         clientName: item.clientName,
         caseName: item.name,
         files,
-        options: { category, versionLabel, variantLabel, isCurrent, isSignedQuote },
+        options,
       });
 
       const mutation = await repository.mutate((payload) => {
         const current = payload.cases.find((candidate) => candidate.id === caseId);
         if (!current) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
         assertCommercialRevision(current, expectedUpdatedAt);
+        if (launchSignedQuote && current.status !== "CONFIRMED") {
+          throw new Error("COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE");
+        }
         return registerCommercialDocuments(payload, caseId, uploaded, actor);
       });
 
