@@ -20,7 +20,7 @@ describe("refonte de l'onglet Factures fournisseurs", () => {
 
   it("présente une vue À valider avec les factures non approuvées ou à revalider", () => {
     const workspace = source("src/components/purchase-invoices-workspace.tsx");
-    expect(workspace).toContain('useState<"ALL" | "PENDING" | "APPROVED">');
+    expect(workspace).toContain('type InvoiceTab = "ALL" | "PENDING" | "APPROVED" | "IGNORED"');
     expect(workspace).toContain('setInvoiceTab("PENDING")');
     expect(workspace).toContain('aria-selected={invoiceTab === "PENDING"}');
     expect(workspace).toContain("Factures à valider");

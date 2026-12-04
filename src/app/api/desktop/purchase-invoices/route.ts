@@ -7,21 +7,40 @@ import {
 import { pennylaneEnabled } from "@/lib/pennylane/config";
 import { isLocalStorageMode } from "@/lib/local-db/runtime";
 import { synchronizePennylane } from "@/lib/pennylane/sync";
-import { invoiceAllocationDraftSchema } from "@/lib/pennylane/purchase-allocations";
+import {
+  invoiceAllocationDraftSchema,
+  invoiceIgnoreReasonSchema,
+} from "@/lib/pennylane/purchase-allocations";
 import {
   readPurchaseInvoiceWorkspace,
   writePurchaseInvoiceAllocation,
+  writePurchaseInvoiceDisposition,
 } from "@/lib/pennylane/purchase-invoice-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const versionedInvoiceFields = {
+  invoiceId: z.string().regex(/^\d{1,20}$/),
+  expectedVersion: z.number().int().min(0),
+  expectedRevision: z.string().min(1).max(500),
+};
+
+const dispositionSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      ...versionedInvoiceFields,
+      action: z.literal("IGNORE"),
+      reason: invoiceIgnoreReasonSchema,
+    })
+    .strict(),
+  z.object({ ...versionedInvoiceFields, action: z.literal("RESTORE") }).strict(),
+]);
+
 const changeSchema = z
   .object({
     action: z.enum(["SAVE", "VALIDATE"]),
-    invoiceId: z.string().regex(/^\d{1,20}$/),
-    expectedVersion: z.number().int().min(0),
-    expectedRevision: z.string().min(1).max(500),
+    ...versionedInvoiceFields,
     draft: invoiceAllocationDraftSchema,
     duplicateOverrideReason: z.string().trim().min(15).max(1000).optional(),
   })
@@ -47,6 +66,7 @@ function errorResponse(error: unknown) {
     "MODULE_FORBIDDEN",
     "INVOICE_REQUEST_INVALID",
     "INVOICE_SOURCE_CHANGED",
+    "INVOICE_IGNORED",
     "INVOICE_VERSION_CONFLICT",
     "INVOICE_NOT_IMPORTED",
     "INVOICE_FG_SUPPLIERS_NOT_CONFIGURED",
@@ -78,6 +98,7 @@ function errorResponse(error: unknown) {
     safe === "INVOICE_CHANTIER_NOT_FOUND"
       ? 404
       : safe === "PENNYLANE_SYNC_IN_PROGRESS" ||
+          safe === "INVOICE_IGNORED" ||
           safe.includes("CONFLICT") ||
           safe.includes("CHANGED") ||
           safe.includes("DUPLICATE")
@@ -111,6 +132,8 @@ export async function GET() {
       return json({
         invoices: [],
         validatedInvoices: [],
+        ignoredInvoices: [],
+        ignoredTruncated: false,
         suppliers: [],
         chantiers: [],
         orders: [],
@@ -164,6 +187,18 @@ export async function POST(request: Request) {
       // PAPOT allocation is modified.
       const refreshed = await synchronizePennylane(context.user.displayName);
       return json({ result: refreshed.generalExpenses });
+    }
+    const action = (body as { action?: unknown } | null)?.action;
+    if (action === "IGNORE" || action === "RESTORE") {
+      const input = dispositionSchema.parse(body);
+      await writePurchaseInvoiceDisposition(
+        input,
+        input.invoiceId,
+        input.expectedVersion,
+        input.expectedRevision,
+        context.user.displayName,
+      );
+      return json({ ok: true });
     }
     const input = changeSchema.parse(body);
     const state = await writePurchaseInvoiceAllocation(
