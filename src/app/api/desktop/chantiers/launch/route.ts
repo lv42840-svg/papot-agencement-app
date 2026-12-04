@@ -62,7 +62,10 @@ export async function POST(request: Request) {
     if (!affair) throw new Error("CHANTIER_COMMERCIAL_CASE_NOT_FOUND");
 
     stage = "derive-launch-hours";
-    const quotes = await createQuotesRepository().load();
+    // Initialize the quotation repository before acquiring the launch transaction.
+    // Reinitializing it inside the transaction takes another pool connection for migrations.
+    const quotesRepository = createQuotesRepository();
+    const quotes = await quotesRepository.load();
     const launchHours = deriveChantierLaunchHours(affair, quotes);
 
     const planningRepository = createPlanningRepository();
@@ -129,7 +132,7 @@ export async function POST(request: Request) {
               folder.remap(quote.finalPdf.storagePath) !== quote.finalPdf.storagePath,
           );
           if (changedQuotes.length > 0) {
-            await createQuotesRepository().mutate((payload) => {
+            await quotesRepository.mutate((payload) => {
               for (const quote of payload.quotes) {
                 if (quote.commercialCaseId === affair.id && quote.finalPdf) {
                   quote.finalPdf.storagePath = folder.remap(quote.finalPdf.storagePath);
