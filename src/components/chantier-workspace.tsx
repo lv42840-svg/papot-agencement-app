@@ -176,7 +176,13 @@ function statusTone(item: ChantierRecord): string {
   return "active";
 }
 
-export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
+export function ChantierWorkspace({
+  chantierId,
+  canViewIntercompany = false,
+}: {
+  chantierId: string;
+  canViewIntercompany?: boolean;
+}) {
   const [chantiersSnapshot, setChantiersSnapshot] = useState<ChantiersSnapshot | null>(null);
   const [commercialSnapshot, setCommercialSnapshot] = useState<CommercialSnapshot | null>(null);
   const [clientsSnapshot, setClientsSnapshot] = useState<ClientsSnapshot | null>(null);
@@ -425,6 +431,14 @@ export function ChantierWorkspace({ chantierId }: { chantierId: string }) {
           </p>
         </div>
         <div className="chantierHeadingActions">
+          {canViewIntercompany ? (
+            <Link
+              className="secondaryButton"
+              href={`/inter-societes?chantierId=${encodeURIComponent(chantier.id)}`}
+            >
+              Entre sociétés
+            </Link>
+          ) : null}
           {!chantier.sourceCommercialCaseId || commercialCase?.retainedQuoteIds.length ? (
             <button type="button" className="primaryButton" onClick={() => setActiveTab("billing")}>
               Factures de ce chantier

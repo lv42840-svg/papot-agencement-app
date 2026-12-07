@@ -901,6 +901,20 @@ export async function runServerDbMigrations(
       [PURCHASE_INVOICE_IGNORE_VERSION],
     );
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS papot_intercompany_state (
+        scope TEXT PRIMARY KEY CHECK (scope = 'global'),
+        entries JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(entries) = 'array')
+      )
+    `);
+    await client.query(
+      "INSERT INTO papot_intercompany_state (scope) VALUES ('global') ON CONFLICT DO NOTHING",
+    );
+    await client.query(`
+      INSERT INTO papot_schema_migrations (version, name)
+      VALUES (24, 'intercompany_balance') ON CONFLICT (version) DO NOTHING
+    `);
+
     if (freshWebBootstrapEnabled(env)) {
       await ensureFreshWebBootstrap(client);
     }
