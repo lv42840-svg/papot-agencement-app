@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 type Entity = "CONCEPT" | "LIBERAL";
 type Kind = "ADVANCE" | "SETTLEMENT";
@@ -129,26 +129,82 @@ function requestError(status: number): string {
   return "Le tableau partagé est indisponible. Réessayez dans un instant.";
 }
 
+function chantierSearchText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/œ/g, "oe")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
 function ProjectSelect({
   value,
   projects,
   onChange,
   emptyLabel,
+  selectionLabel,
 }: {
   value: string;
   projects: Project[];
   onChange: (value: string) => void;
   emptyLabel: string;
+  selectionLabel: string;
 }) {
+  const selectId = useId();
+  const [query, setQuery] = useState("");
+  const terms = chantierSearchText(query).split(" ").filter(Boolean);
+  const matches = terms.length === 0 ? projects : projects.filter((project) => {
+    const searchable = chantierSearchText(project.label);
+    return terms.every((term) => searchable.includes(term));
+  });
+  const retained = matches.some((project) => project.id === value)
+    ? undefined
+    : projects.find((project) => project.id === value);
+
+  function choose(projectId: string) {
+    onChange(projectId);
+    setQuery("");
+  }
+
   return (
-    <select style={inputStyle} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{emptyLabel}</option>
-      {projects.map((project) => (
-        <option key={project.id} value={project.id}>
-          {project.label}
-        </option>
-      ))}
-    </select>
+    <div style={fieldStyle}>
+      <label htmlFor={selectId}>{selectionLabel}</label>
+      <input
+        type="search"
+        style={inputStyle}
+        aria-label={`Rechercher un chantier : ${selectionLabel}`}
+        aria-controls={selectId}
+        placeholder="Nom ou référence"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (terms.length > 0 && matches.length === 1) choose(matches[0].id);
+        }}
+      />
+      <select
+        id={selectId}
+        style={inputStyle}
+        value={value}
+        onChange={(event) => choose(event.target.value)}
+      >
+        <option value="">{emptyLabel}</option>
+        {retained && <option value={retained.id}>{retained.label}</option>}
+        {matches.map((project) => (
+          <option key={project.id} value={project.id}>{project.label}</option>
+        ))}
+      </select>
+      {terms.length > 0 && (
+        <small role="status">
+          {matches.length === 0
+            ? "Aucun chantier trouvé."
+            : `${matches.length} chantier${matches.length > 1 ? "s" : ""} trouvé${matches.length > 1 ? "s" : ""}.`}
+        </small>
+      )}
+    </div>
   );
 }
 
@@ -191,15 +247,13 @@ function EntryActions({
       <summary>Gérer la ligne</summary>
       <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: "8px 0", minWidth: 0 }}>
         {canSetProject && (
-          <label style={fieldStyle}>
-            Votre chantier
-            <ProjectSelect
-              value={projectId}
-              projects={projects}
-              onChange={setProjectId}
-              emptyLabel="Sans rattachement"
-            />
-          </label>
+          <ProjectSelect
+            selectionLabel="Votre chantier"
+            value={projectId}
+            projects={projects}
+            onChange={setProjectId}
+            emptyLabel="Sans rattachement"
+          />
         )}
         {canDecide && (
           <label style={{ ...fieldStyle, marginTop: 6 }}>
@@ -507,17 +561,15 @@ export function IntercompanyWorkspace({
                     onChange={(event) => setReference(event.target.value)}
                   />
                 </label>
-                <label style={fieldStyle}>
-                  Chantier {entities[data.entity]} (facultatif){" "}
-                  <ProjectSelect
-                    value={
-                      data.projects.some((project) => project.id === projectId) ? projectId : ""
-                    }
-                    projects={data.projects}
-                    onChange={setProjectId}
-                    emptyLabel="Sans rattachement"
-                  />
-                </label>
+                <ProjectSelect
+                  selectionLabel={`Chantier ${entities[data.entity]} (facultatif)`}
+                  value={
+                    data.projects.some((project) => project.id === projectId) ? projectId : ""
+                  }
+                  projects={data.projects}
+                  onChange={setProjectId}
+                  emptyLabel="Sans rattachement"
+                />
                 <div style={{ alignSelf: "end" }}>
                   <button className="primaryButton" type="submit">
                     Ajouter à vérifier
@@ -551,15 +603,13 @@ export function IntercompanyWorkspace({
                   ))}
                 </select>
               </label>
-              <label style={fieldStyle}>
-                Filtrer par chantier{" "}
-                <ProjectSelect
-                  value={effectiveProjectFilter}
-                  projects={data.projects}
-                  onChange={setProjectFilter}
-                  emptyLabel="Tous les chantiers"
-                />
-              </label>
+              <ProjectSelect
+                selectionLabel="Filtrer par chantier"
+                value={effectiveProjectFilter}
+                projects={data.projects}
+                onChange={setProjectFilter}
+                emptyLabel="Tous les chantiers"
+              />
             </div>
             {projectSubtotal !== null && (
               <p>
