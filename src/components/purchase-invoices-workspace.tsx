@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { CalculatedAmountInput } from "@/components/calculated-amount-input";
+import { CheckboxChoiceList } from "@/components/checkbox-choice-list";
 import { useEffect, useMemo, useState } from "react";
 import { purchaseOrderAllocations, type PurchaseOrder } from "@/lib/purchases/domain";
 import {
@@ -14,6 +15,7 @@ import {
   type InvoiceIgnoreReason,
 } from "@/lib/pennylane/purchase-allocations";
 import type { PurchaseInvoiceWorkspaceData } from "@/lib/pennylane/purchase-invoice-store";
+import { chantierMatchesSearch } from "@/lib/ui/chantier-search";
 
 type InvoiceTab = "ALL" | "PENDING" | "APPROVED" | "IGNORED";
 const ignoreLabels: Record<InvoiceIgnoreReason, string> = {
@@ -80,6 +82,140 @@ function description(code: string) {
   return text[code] ?? "Opération impossible (" + code + ").";
 }
 
+type DestinationOption = {
+  id: string;
+  name: string;
+  status?: string;
+  reference?: string | null;
+  clientName?: string | null;
+};
+
+function destinationLabel(option: DestinationOption) {
+  return (
+    [option.reference, option.name, option.clientName].filter(Boolean).join(" · ") +
+    (option.status && option.status !== "ACTIVE" ? " (chantier clôturé)" : "")
+  );
+}
+
+function InvoiceDestinationPicker({
+  options,
+  selectedIds,
+  onChange,
+  disabled,
+  multiple = true,
+}: {
+  options: DestinationOption[];
+  selectedIds: string[];
+  onChange: (ids: string[]) => void;
+  disabled: boolean;
+  multiple?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <label>
+        Rechercher par chantier, référence ou client
+        <input
+          type="search"
+          placeholder="Tape une partie du nom ou de la référence"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          disabled={disabled}
+        />
+      </label>
+      <CheckboxChoiceList
+        label="Chantiers, SAV et frais généraux"
+        options={options
+          .filter((option) => chantierMatchesSearch(option, query))
+          .map((option) => ({ id: option.id, label: destinationLabel(option) }))}
+        selectedIds={selectedIds}
+        onChange={onChange}
+        disabled={disabled}
+        multiple={multiple}
+      />
+    </div>
+  );
+}
+
+function InvoiceDestinationEditor({
+  destination,
+  options,
+  open,
+  disabled,
+  onToggle,
+  onChange,
+}: {
+  destination: InvoiceDestination;
+  options: DestinationOption[];
+  open: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  onChange: (destination: InvoiceDestination) => void;
+}) {
+  const id = destination.kind === "CHANTIER" ? (destination.chantierId ?? "") : destination.kind;
+  const option = options.find((item) => item.id === id);
+  return (
+    <>
+      <button
+        type="button"
+        className="secondaryButton"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={onToggle}
+      >
+        Destination : {option ? destinationLabel(option) : "Chantier indisponible"}
+      </button>
+      {open ? (
+        <InvoiceDestinationPicker
+          options={options}
+          selectedIds={id ? [id] : []}
+          disabled={disabled}
+          multiple={false}
+          onChange={([choice]) => {
+            if (choice && options.some((item) => item.id === choice)) {
+              onChange(rowDestination(choice));
+            }
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SupplierReferenceField({
+  order,
+  disabled,
+  onSave,
+}: {
+  order: PurchaseOrder;
+  disabled: boolean;
+  onSave: (value: string) => void;
+}) {
+  const [value, setValue] = useState(order.supplierReference ?? "");
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "end", flexWrap: "wrap" }}>
+      <label style={{ display: "grid", gap: 4 }}>
+        N° fournisseur
+        <input
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          disabled={disabled}
+          maxLength={120}
+          placeholder="N° du BC chez le fournisseur"
+        />
+      </label>
+      <button
+        type="button"
+        className="secondaryButton"
+        disabled={disabled || value.trim() === (order.supplierReference ?? "")}
+        onClick={() => onSave(value.trim())}
+      >
+        Enregistrer le n° fournisseur
+      </button>
+    </div>
+  );
+}
+
 export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?: InvoiceTab }) {
   const [data, setData] = useState<ResponseBody | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -88,6 +224,8 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [orderSearch, setOrderSearch] = useState("");
+  const [destinationPicker, setDestinationPicker] = useState<string | null>(null);
+  const [destinationChoices, setDestinationChoices] = useState<string[]>([]);
   const [orderFrom, setOrderFrom] = useState("");
   const [orderTo, setOrderTo] = useState("");
   const [notice, setNotice] = useState("");
@@ -144,12 +282,29 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
     const current = selected?.state?.draft ?? selected?.state?.approved?.draft ?? emptyDraft();
     setDraft(asGlobalDraft(current));
     setIgnoreReason("");
+    setDestinationPicker(null);
+    setDestinationChoices([]);
     setDuplicateReason("");
     setDuplicateConfirmed(false);
   }, [selected?.id, selected?.state?.version]);
 
-  const visibleProposedOrders = (selected?.proposedOrders ?? []).filter((order) => {
-    const text = [order.reference, order.chantierName, order.clientName]
+  const ordersById = new Map((data?.orders ?? []).map((order) => [order.id, order]));
+  const linkedOrderIds = new Set(draft.orderLinks.map((link) => link.orderId));
+  const pendingOrderProposals = (selected?.proposedOrders ?? []).filter((order) => {
+    const balance = data?.orderBalances[order.id];
+    return (
+      !linkedOrderIds.has(order.id) &&
+      !balance?.settled &&
+      (balance?.remainingHtCents ?? order.amountHtCents) > 0
+    );
+  });
+  const visibleProposedOrders = pendingOrderProposals.filter((order) => {
+    const text = [
+      order.reference,
+      order.chantierName,
+      order.clientName,
+      ordersById.get(order.id)?.supplierReference,
+    ]
       .join(" ")
       .toLocaleLowerCase("fr-FR");
     const date = order.createdAt.slice(0, 10);
@@ -159,15 +314,16 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
       (!orderTo || date <= orderTo)
     );
   });
+  const linkedOrderProposals = (selected?.proposedOrders ?? []).filter((order) =>
+    linkedOrderIds.has(order.id),
+  );
 
-  const destinationOptions = [
-    ...(data?.chantiers ?? []).map((site) => ({
-      value: site.id,
-      label: site.name + (site.status !== "ACTIVE" ? " (chantier clôturé)" : ""),
-    })),
-    { value: "SAV", label: "SAV" },
-    { value: "GENERAL_EXPENSES", label: "Frais généraux" },
+  const destinationOptions: DestinationOption[] = [
+    ...(data?.chantiers ?? []),
+    { id: "SAV", name: "SAV" },
+    { id: "GENERAL_EXPENSES", name: "Frais généraux" },
   ];
+  const destinationById = new Map(destinationOptions.map((option) => [option.id, option]));
   const calculation = useMemo(() => {
     try {
       return calculateInvoiceAllocation(draft);
@@ -187,21 +343,21 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
       rows: current.rows.map((row) => (row.id === id ? { ...row, ...update } : row)),
     }));
   }
-  function addRow() {
-    const first =
-      data?.chantiers.find((site) => site.status === "ACTIVE")?.id ?? "GENERAL_EXPENSES";
-    setDraft((current) => ({
-      ...current,
-      rows: [
-        ...current.rows,
-        {
-          id: crypto.randomUUID(),
-          sourceLineId: null,
-          destination: rowDestination(first),
-          amountHtCents: 0,
-        },
-      ],
+  function openDestinationPicker(picker: string | null) {
+    setDestinationPicker(picker);
+    setDestinationChoices([]);
+  }
+  function addRows() {
+    const choices = destinationChoices.filter((id) => destinationById.has(id));
+    if (!choices.length || choices.length + draft.rows.length > 1000) return;
+    const rows = choices.map((id) => ({
+      id: crypto.randomUUID(),
+      sourceLineId: null,
+      destination: rowDestination(id),
+      amountHtCents: 0,
     }));
+    setDraft((current) => ({ ...current, rows: [...current.rows, ...rows] }));
+    openDestinationPicker(null);
   }
   function applyOrder(order: PurchaseOrder) {
     if (draft.orderLinks.some((link) => link.orderId === order.id)) return;
@@ -244,6 +400,49 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
       ],
     }));
     setNotice("Répartition du BC reprise. Vérifie les montants et les éventuels frais.");
+  }
+  async function saveSupplierReference(order: PurchaseOrder, supplierReference: string) {
+    if (!canEditSelected || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/desktop/purchases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SET_SUPPLIER_REFERENCE",
+          orderId: order.id,
+          expectedUpdatedAt: order.updatedAt,
+          supplierReference,
+        }),
+      });
+      const result = (await response.json()) as { order?: PurchaseOrder; error?: string };
+      if (!response.ok || !result.order) {
+        if (result.error === "PURCHASE_ORDER_VERSION_CONFLICT") {
+          throw new Error("Ce BC a changé entre-temps. Actualise les factures avant de réessayer.");
+        }
+        throw new Error("Impossible d’enregistrer le numéro fournisseur.");
+      }
+      const updated = result.order;
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              orders: current.orders.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : current,
+      );
+      setNotice("Numéro fournisseur enregistré sur le bon de commande.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message.startsWith("Ce BC a changé")
+          ? cause.message
+          : "Impossible d’enregistrer le numéro fournisseur.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
   async function setDisposition(action: "IGNORE" | "RESTORE", reason?: InvoiceIgnoreReason) {
     if (!selected || !data?.canWrite || busy) return;
@@ -732,8 +931,8 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                 ) : null}
                 <h3>Bons de commande proposés ({visibleProposedOrders.length})</h3>
                 <input
-                  aria-label="Filtrer les bons de commande par client ou chantier"
-                  placeholder="Rechercher BC, client ou chantier…"
+                  aria-label="Filtrer les bons de commande par client, chantier ou numéro fournisseur"
+                  placeholder="Rechercher BC, n° fournisseur, client ou chantier…"
                   value={orderSearch}
                   onChange={(event) => setOrderSearch(event.target.value)}
                 />
@@ -755,13 +954,15 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                     />
                   </label>
                 </div>
-                {selected.proposedOrders.length === 0 ? (
-                  <p>Aucun BC correspondant à ce fournisseur. Affectation manuelle possible.</p>
+                {pendingOrderProposals.length === 0 ? (
+                  <p>
+                    Aucun autre BC à rapprocher pour ce fournisseur. Affectation manuelle possible.
+                  </p>
                 ) : visibleProposedOrders.length === 0 ? (
                   <p>Aucun BC pour ces critères. Modifie les filtres.</p>
                 ) : null}
-                {visibleProposedOrders.map((proposal) => {
-                  const order = data.orders.find((candidate) => candidate.id === proposal.id);
+                {[...visibleProposedOrders, ...linkedOrderProposals].map((proposal) => {
+                  const order = ordersById.get(proposal.id);
                   const link = draft.orderLinks.find((item) => item.orderId === proposal.id);
                   return (
                     <div
@@ -790,7 +991,16 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                             proposal.amountHtCents,
                         )}
                         {data.orderBalances[proposal.id]?.settled ? " · BC soldé" : ""}
+                        {link ? " · Lié à cette facture" : ""}
                       </small>
+                      {order ? (
+                        <SupplierReferenceField
+                          key={order.id + order.updatedAt}
+                          order={order}
+                          disabled={busy || !canEditSelected}
+                          onSave={(value) => void saveSupplierReference(order, value)}
+                        />
+                      ) : null}
                       {link ? (
                         <>
                           <label>
@@ -876,26 +1086,19 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                     }}
                   >
                     <strong>Affectation {index + 1}</strong>
-                    <label>
-                      Destination
-                      <select
-                        value={
-                          row.destination.kind === "CHANTIER"
-                            ? (row.destination.chantierId ?? "")
-                            : row.destination.kind
-                        }
-                        disabled={busy || !canEditSelected}
-                        onChange={(event) =>
-                          editRow(row.id, { destination: rowDestination(event.target.value) })
-                        }
-                      >
-                        {destinationOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <InvoiceDestinationEditor
+                      destination={row.destination}
+                      options={destinationOptions}
+                      open={destinationPicker === row.id}
+                      disabled={busy || !canEditSelected}
+                      onToggle={() =>
+                        openDestinationPicker(destinationPicker === row.id ? null : row.id)
+                      }
+                      onChange={(destination) => {
+                        editRow(row.id, { destination });
+                        openDestinationPicker(null);
+                      }}
+                    />
                     <label>
                       Montant achats HT (€)
                       <CalculatedAmountInput
@@ -906,9 +1109,7 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                         onCommit={(amountCents) => editRow(row.id, { amountHtCents: amountCents })}
                       />
                     </label>
-                    {draft.rows.length === 1 &&
-                    row.destination.kind === "CHANTIER" &&
-                    selected.amountHtCents !== null ? (
+                    {draft.rows.length === 1 && selected.amountHtCents !== null ? (
                       <button
                         type="button"
                         className="secondaryButton"
@@ -944,14 +1145,48 @@ export function PurchaseInvoicesWorkspace({ initialTab = "ALL" }: { initialTab?:
                     </button>
                   </div>
                 ))}
-                <button
-                  type="button"
-                  className="secondaryButton"
-                  disabled={busy || !canEditSelected}
-                  onClick={addRow}
-                >
-                  + Ajouter un chantier / SAV / frais généraux
-                </button>
+                {destinationPicker === "add" ? (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <InvoiceDestinationPicker
+                      key="add"
+                      options={destinationOptions}
+                      selectedIds={destinationChoices}
+                      onChange={setDestinationChoices}
+                      disabled={busy || !canEditSelected}
+                    />
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        disabled={
+                          busy ||
+                          !canEditSelected ||
+                          !destinationChoices.length ||
+                          destinationChoices.length + draft.rows.length > 1000
+                        }
+                        onClick={addRows}
+                      >
+                        Ajouter {destinationChoices.length} destination(s)
+                      </button>
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        onClick={() => openDestinationPicker(null)}
+                      >
+                        Annuler le choix des destinations
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondaryButton"
+                    disabled={busy || !canEditSelected || draft.rows.length >= 1000}
+                    onClick={() => openDestinationPicker("add")}
+                  >
+                    + Ajouter un chantier / SAV / frais généraux
+                  </button>
+                )}
                 <h3>Frais annexes et remises</h3>
                 {draft.charges.map((charge) => (
                   <div

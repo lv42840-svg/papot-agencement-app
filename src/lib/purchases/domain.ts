@@ -72,6 +72,8 @@ const quickAllocationsInputSchema = z
     "PURCHASE_ORDER_DUPLICATE_CHANTIER",
   );
 
+export const purchaseSupplierReferenceSchema = z.string().trim().max(120);
+
 export const purchaseOrderSchema = z
   .object({
     id: z.string().uuid(),
@@ -100,6 +102,7 @@ export const purchaseOrderSchema = z
       )
       .optional(),
     supplierName: text,
+    supplierReference: purchaseSupplierReferenceSchema.optional(),
     supplierPennylaneId: z
       .string()
       .regex(/^\d{1,20}$/)
@@ -532,4 +535,34 @@ export function updatePurchaseOrder(
   const orders = [...payload.orders];
   orders[index] = next;
   return { ...payload, orders };
+}
+
+/** Identifiant du BC chez le fournisseur, sans modifier son engagement ni le compte Pennylane. */
+export function setPurchaseSupplierReference(
+  payload: PurchaseOrdersPayload,
+  orderId: string,
+  expectedUpdatedAt: string,
+  supplierReference: string,
+  actor: string,
+  now = new Date(),
+): PurchaseOrdersPayload {
+  const order = payload.orders.find((item) => item.id === orderId);
+  if (!order) throw new Error("PURCHASE_ORDER_NOT_FOUND");
+  if (order.updatedAt !== expectedUpdatedAt) throw new Error("PURCHASE_ORDER_VERSION_CONFLICT");
+  if (order.status !== "COMMITTED") throw new Error("PURCHASE_ORDER_NOT_EDITABLE");
+  const reference = purchaseSupplierReferenceSchema.parse(supplierReference);
+  if (reference === (order.supplierReference ?? "")) return payload;
+  return {
+    ...payload,
+    orders: payload.orders.map((item) =>
+      item.id === orderId
+        ? {
+            ...item,
+            supplierReference: reference || undefined,
+            updatedAt: now.toISOString(),
+            updatedByName: actor,
+          }
+        : item,
+    ),
+  };
 }

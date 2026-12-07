@@ -3,6 +3,7 @@ import {
   addPurchaseOrder,
   cancelPurchaseOrder,
   updatePurchaseOrder,
+  setPurchaseSupplierReference,
   committedPurchaseTotal,
   parsePurchaseOrdersPayload,
   purchaseOrderAmount,
@@ -47,6 +48,41 @@ const detailed = {
 const empty = () => parsePurchaseOrdersPayload(null);
 
 describe("bons de commande engagés, sans rapprochement comptable", () => {
+  it("enregistre ou efface un numéro fournisseur sans toucher à l’engagement", () => {
+    const initial = addPurchaseOrder(empty(), crypto.randomUUID(), quick, names, "Nadia");
+    const [order] = initial.orders;
+    const updatedAt = new Date(Date.parse(order.updatedAt) + 1_000);
+    const changed = setPurchaseSupplierReference(
+      initial,
+      order.id,
+      order.updatedAt,
+      "  STD-042/1  ",
+      "Lucien",
+      updatedAt,
+    );
+    const [updated] = parsePurchaseOrdersPayload(changed).orders;
+    expect(updated).toEqual({
+      ...order,
+      supplierReference: "STD-042/1",
+      updatedAt: updatedAt.toISOString(),
+      updatedByName: "Lucien",
+    });
+    expect(() =>
+      setPurchaseSupplierReference(changed, order.id, order.updatedAt, "AUTRE", "Lucien"),
+    ).toThrow("PURCHASE_ORDER_VERSION_CONFLICT");
+    expect(() =>
+      setPurchaseSupplierReference(changed, order.id, updated.updatedAt, "X".repeat(121), "Lucien"),
+    ).toThrow();
+    const cleared = setPurchaseSupplierReference(
+      changed,
+      order.id,
+      updated.updatedAt,
+      "  ",
+      "Lucien",
+    );
+    expect(cleared.orders[0].supplierReference).toBeUndefined();
+  });
+
   it("enregistre un BC rapide au coût global et sans lignes artificielles", () => {
     const result = addPurchaseOrder(
       empty(),

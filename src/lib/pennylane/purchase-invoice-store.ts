@@ -180,7 +180,13 @@ export type PurchaseInvoiceWorkspaceData = {
   ignoredInvoices: PurchaseInvoiceListItem[];
   ignoredTruncated: boolean;
   suppliers: Array<{ id: string; name: string }>;
-  chantiers: Array<{ id: string; name: string; status: string }>;
+  chantiers: Array<{
+    id: string;
+    name: string;
+    status: string;
+    reference: string | null;
+    clientName: string | null;
+  }>;
   orders: PurchaseOrder[];
   orderBalances: Record<
     string,
@@ -355,7 +361,13 @@ export async function readPurchaseInvoiceWorkspace(
     suppliers,
     orders,
     orderBalances,
-    chantiers: sites.map((site) => ({ id: site.id, name: site.name, status: site.status })),
+    chantiers: sites.map(({ id, name, status, reference, clientName }) => ({
+      id,
+      name,
+      status,
+      reference,
+      clientName,
+    })),
     lastImportedAt: stateResult.rows[0]?.synced_at.toISOString() ?? null,
     truncated: invoiceRows.rows.length > 500 || supplierRows.rows.length > 20000,
     validatedTruncated: validatedRows.rows.length > 500,

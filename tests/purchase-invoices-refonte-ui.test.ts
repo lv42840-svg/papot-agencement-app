@@ -43,14 +43,13 @@ describe("refonte de l'onglet Factures fournisseurs", () => {
     expect(store).toContain("createdAt: order.createdAt");
   });
 
-  it("propose un montant global avec calculs et recopie du total HT pour un seul chantier", () => {
+  it("propose un montant global avec calculs et recopie du total HT pour une seule destination", () => {
     const workspace = source("src/components/purchase-invoices-workspace.tsx");
     const amount = source("src/components/calculated-amount-input.tsx");
     expect(workspace).not.toContain("Ligne par ligne");
     expect(workspace).not.toContain('mode: "LINES"');
     expect(workspace).toContain("asGlobalDraft");
     expect(workspace).toContain("Reprendre le total HT de la facture");
-    expect(workspace).toContain('row.destination.kind === "CHANTIER"');
     expect(workspace).toContain("draft.rows.length === 1");
     expect(workspace.match(/<CalculatedAmountInput/g)?.length).toBe(3);
     expect(amount).toContain("evaluateNumericExpression");

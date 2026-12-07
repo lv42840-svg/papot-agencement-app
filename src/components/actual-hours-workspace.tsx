@@ -7,6 +7,7 @@ import { EDIT_CONFLICT_MESSAGE } from "@/lib/edit-history";
 import { evaluateNumericExpression, numericExpressionInput } from "@/lib/numeric-expression";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckboxChoiceList } from "@/components/checkbox-choice-list";
+import { chantierMatchesSearch } from "@/lib/ui/chantier-search";
 import { isoWeekKey, isoWeekMonday, weekDateRangeLabel } from "@/lib/planning/time-markers";
 
 type Activity = "BE" | "WORKSHOP" | "INSTALL";
@@ -149,19 +150,7 @@ export function ActualHoursWorkspace() {
   const availableChantiers =
     data?.chantiers.filter((chantier) => !visibleIds.has(chantier.id)) ?? [];
   const filteredAvailableChantiers = availableChantiers.filter((chantier) =>
-    [chantier.reference, chantier.name, chantier.clientName]
-      .filter(Boolean)
-      .join(" ")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase("fr-FR")
-      .includes(
-        chantierSearch
-          .trim()
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .toLocaleLowerCase("fr-FR"),
-      ),
+    chantierMatchesSearch(chantier, chantierSearch),
   );
   const savedHours = useMemo(() => {
     const found = new Map<string, number>();
