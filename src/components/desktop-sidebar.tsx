@@ -42,16 +42,20 @@ const COMPACT_BREAKPOINT = 1180;
 export function DesktopSidebar({
   allowedModules,
   canManagePermissions,
+  intercompanyAvailable,
 }: {
   allowedModules: string[];
   canManagePermissions: boolean;
+  intercompanyAvailable: boolean;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const allowed = new Set(allowedModules);
   const visibleNavigation = desktopNavigation.filter(
     (item) =>
-      (!item.moduleKey || allowed.has(item.moduleKey)) && (!item.adminOnly || canManagePermissions),
+      (!item.moduleKey || allowed.has(item.moduleKey)) &&
+      (!item.adminOnly || canManagePermissions) &&
+      (item.href !== "/inter-societes" || intercompanyAvailable),
   );
 
   useEffect(() => {

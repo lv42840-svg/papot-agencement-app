@@ -32,6 +32,7 @@ export const desktopNavigation: DesktopNavigationItem[] = [
   { label: "Achats", icon: "cart", href: "/achats", moduleKey: "purchases" },
   { label: "Facturation", icon: "file", href: "/facturation", moduleKey: "billing" },
   { label: "Trésorerie", icon: "landmark", moduleKey: "treasury" },
+  { label: "Entre sociétés", icon: "landmark", href: "/inter-societes", adminOnly: true },
   { label: "Équipe", icon: "users", moduleKey: "team" },
   {
     label: "Rentabilité entreprise",

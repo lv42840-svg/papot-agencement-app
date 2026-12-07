@@ -17,6 +17,7 @@ export default defineConfig({
       PAPOT_LOCAL_DB_PATH: ".papot-e2e/database.sqlite",
       PAPOT_LOCAL_FILES_PATH: ".papot-e2e/files",
       PAPOT_BOOTSTRAP_TOKEN: "isolated-e2e-bootstrap-token-only",
+      PAPOT_INTERCOMPANY_TOKEN: "isolated-e2e-intercompany-bridge-token-only",
       PAPOT_SMTP_HOST: "",
       PAPOT_DATABASE_URL: "",
     },

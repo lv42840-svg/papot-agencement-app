@@ -1,5 +1,6 @@
 import { listReadableModules } from "@/lib/auth/permissions";
 import { requireUser } from "@/lib/auth/session";
+import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
 import { DesktopSidebar } from "./desktop-sidebar";
 import { DesktopTopbar } from "./desktop-topbar";
 
@@ -43,6 +44,7 @@ export async function DesktopAppShell({ children }: { children: React.ReactNode 
       <DesktopSidebar
         allowedModules={allowedModules}
         canManagePermissions={user.canManagePermissions}
+        intercompanyAvailable={sharedIntercompanyAvailable()}
       />
 
       <div className="desktopWorkspace">

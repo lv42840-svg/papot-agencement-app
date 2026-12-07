@@ -1,0 +1,107 @@
+import { NextResponse } from "next/server";
+import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
+import { createChantiersRepository } from "@/lib/chantiers/create-repository";
+import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
+import {
+  intercompanyErrorStatus,
+  listIntercompany,
+  mutateIntercompany,
+} from "@/lib/intercompany/service";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const entity = "LIBERAL" as const;
+
+function json(body: unknown, status = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+function failure(cause: unknown) {
+  if (
+    cause instanceof Error &&
+    ["AUTH_REQUIRED", "PASSWORD_CHANGE_REQUIRED", "ADMIN_FORBIDDEN"].includes(cause.message)
+  ) {
+    return json({ error: cause.message }, userAdminErrorStatus(cause.message));
+  }
+  const { error, status } = intercompanyErrorStatus(cause);
+  return json({ error }, status);
+}
+
+function sameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  if (!origin || !host) return false;
+  try {
+    const url = new URL(origin);
+    const allowedProtocol =
+      url.protocol === "https:" ||
+      (process.env.NODE_ENV !== "production" && url.protocol === "http:");
+    return (
+      allowedProtocol && url.origin === origin && url.host.toLowerCase() === host.toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Only the local chantier id and a display label cross the ledger boundary. */
+async function listProjects() {
+  const { chantiers } = await createChantiersRepository().load();
+  return chantiers
+    .map(({ id, reference, number, name }) => {
+      const prefix = (reference || number || "").slice(0, 297 - name.length).trimEnd();
+      return { id, label: prefix && prefix !== name ? `${prefix} · ${name}` : name };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "fr-FR"));
+}
+
+async function snapshot(projects?: Awaited<ReturnType<typeof listProjects>>) {
+  const [ledger, effectiveProjects] = await Promise.all([
+    listIntercompany(),
+    projects ? Promise.resolve(projects) : listProjects(),
+  ]);
+  return { ...ledger, projects: effectiveProjects, entity, canWrite: true };
+}
+
+export async function GET() {
+  try {
+    await requirePermissionAdministrator();
+    if (!sharedIntercompanyAvailable()) return json({ error: "INTERCOMPANY_UNAVAILABLE" }, 503);
+    return json(await snapshot());
+  } catch (cause) {
+    return failure(cause);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requirePermissionAdministrator();
+    if (!sharedIntercompanyAvailable()) return json({ error: "INTERCOMPANY_UNAVAILABLE" }, 503);
+    if (!sameOrigin(request)) return json({ error: "INTERCOMPANY_FORBIDDEN" }, 403);
+    if (
+      request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !==
+      "application/json"
+    ) {
+      return json({ error: "INTERCOMPANY_INVALID" }, 400);
+    }
+    const body: unknown = await request.json().catch(() => null);
+    if (body === null) return json({ error: "INTERCOMPANY_INVALID" }, 400);
+    // Lazy and cached: validate the operation before loading names; never hold a
+    // ledger DB lock while reading the local chantier repository.
+    let projects: Awaited<ReturnType<typeof listProjects>> | undefined;
+    await mutateIntercompany(body, { entity, name: user.displayName }, async (id) => {
+      projects ??= await listProjects();
+      return projects.find((project) => project.id === id) ?? null;
+    });
+    return json(await snapshot(projects));
+  } catch (cause) {
+    return failure(cause);
+  }
+}
