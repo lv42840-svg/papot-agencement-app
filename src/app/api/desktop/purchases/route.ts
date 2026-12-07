@@ -10,6 +10,8 @@ import {
   cancelPurchaseOrder,
   updatePurchaseOrder,
   purchaseOrderInputSchema,
+  purchaseSupplierReferenceSchema,
+  setPurchaseSupplierReference,
 } from "@/lib/purchases/domain";
 import { purchaseChantierNamesForInput } from "@/lib/purchases/destination-policy";
 import { createPurchaseOrdersRepository } from "@/lib/purchases/repository";
@@ -47,6 +49,14 @@ const requestSchema = z.discriminatedUnion("action", [
       orderId: z.string().uuid(),
       expectedUpdatedAt: z.string().datetime({ offset: true }),
       order: purchaseOrderInputSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("SET_SUPPLIER_REFERENCE"),
+      orderId: z.string().uuid(),
+      expectedUpdatedAt: z.string().datetime({ offset: true }),
+      supplierReference: purchaseSupplierReferenceSchema,
     })
     .strict(),
   z
@@ -158,6 +168,18 @@ export async function POST(request: Request) {
         ],
       }));
       return json({ payload, canWrite: true });
+    }
+    if (input.action === "SET_SUPPLIER_REFERENCE") {
+      const payload = await createPurchaseOrdersRepository().mutate((current) =>
+        setPurchaseSupplierReference(
+          current,
+          input.orderId,
+          input.expectedUpdatedAt,
+          input.supplierReference,
+          context.user.displayName,
+        ),
+      );
+      return json({ order: payload.orders.find((order) => order.id === input.orderId) });
     }
     if (input.action !== "CANCEL") {
       const catalog = isLocalStorageMode()
