@@ -13,7 +13,7 @@ export default async function PurchasesPage({
   const params = await searchParams;
   return (
     <DesktopAppShell>
-      <PurchaseOrdersWorkspace chantierId={params.chantierId} />
+      <PurchaseOrdersWorkspace key={params.chantierId ?? ""} chantierId={params.chantierId} />
     </DesktopAppShell>
   );
 }

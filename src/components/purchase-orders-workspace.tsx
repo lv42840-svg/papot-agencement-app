@@ -145,11 +145,7 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
       .toLocaleLowerCase("fr-FR")
       .includes(destinationQuery.trim().toLocaleLowerCase("fr-FR")),
   );
-  const selected =
-    sites.find((site) => site.id === siteId)?.id ??
-    sites.find((site) => site.id === chantierId)?.id ??
-    sites[0]?.id ??
-    "";
+  const selected = sites.some((site) => site.id === siteId) ? siteId : "";
   const preferenceSuppliers = snapshot?.supplierCatalog?.suppliers ?? [];
   const filteredPreferenceSuppliers = preferenceSuppliers.filter((supplier) =>
     supplier.name
@@ -312,7 +308,7 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
     let order: PurchaseOrderInput;
     if (mode === "QUICK") {
       const entries = allocations.map((row) => ({
-        chantierId: row.chantierId || selected,
+        chantierId: row.chantierId,
         amountHtCents: moneyCents(row.amount),
       }));
       if (
@@ -388,7 +384,11 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
         `${saved?.reference ?? "BC"} enregistré comme coût engagé, sans envoi au fournisseur.`,
       );
       requestId.current = crypto.randomUUID();
-      setAllocations((rows) => rows.map((row) => ({ ...row, amount: "" })));
+      setSiteId("");
+      setSiteQuery("");
+      setDestinationQuery("");
+      setExtraDestinations([]);
+      setAllocations([newAllocation()]);
       setDescription("");
       setLines([newLine()]);
     } catch (e) {
@@ -566,7 +566,7 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
                     multiple={false}
                     disabled={busy || !snapshot.canWrite}
                     onChange={(ids) => {
-                      setSiteId(ids[0] ?? selected);
+                      setSiteId(ids[0] ?? "");
                       setError("");
                     }}
                   />
@@ -680,7 +680,7 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
                     </thead>
                     <tbody>
                       {allocations.map((row, i) => {
-                        const selectedDestination = row.chantierId || selected;
+                        const selectedDestination = row.chantierId;
                         return (
                           <tr key={row.id}>
                             <td>
@@ -775,7 +775,7 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
                 <PurchaseDestinationMultiPicker
                   label="Chantiers ou destinations à ajouter au BC"
                   options={filteredDestinations.filter(
-                    (item) => !allocations.some((row) => (row.chantierId || selected) === item.id),
+                    (item) => !allocations.some((row) => row.chantierId === item.id),
                   )}
                   selectedIds={extraDestinations}
                   onChange={setExtraDestinations}
@@ -794,13 +794,23 @@ export function PurchaseOrdersWorkspace({ chantierId }: { chantierId?: string })
                     const ids = extraDestinations.filter(
                       (id) =>
                         destinations.some((item) => item.id === id) &&
-                        !allocations.some((row) => (row.chantierId || selected) === id),
+                        !allocations.some((row) => row.chantierId === id),
                     );
                     if (ids.length) {
-                      setAllocations((current) => [
-                        ...current,
-                        ...ids.slice(0, 100 - current.length).map((id) => newAllocation(id)),
-                      ]);
+                      setAllocations((current) => {
+                        const emptyIndex = current.findIndex((row) => !row.chantierId);
+                        const next = [...current];
+                        if (emptyIndex !== -1) {
+                          next[emptyIndex] = { ...next[emptyIndex], chantierId: ids[0] };
+                        }
+                        return [
+                          ...next,
+                          ...ids
+                            .slice(emptyIndex === -1 ? 0 : 1)
+                            .slice(0, 100 - next.length)
+                            .map((id) => newAllocation(id)),
+                        ];
+                      });
                     }
                     setExtraDestinations([]);
                   }}
