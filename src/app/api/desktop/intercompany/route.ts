@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth/session";
 import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
+import { canViewIntercompany } from "@/lib/intercompany/access";
 import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
 import {
   intercompanyErrorStatus,
@@ -62,19 +64,22 @@ async function listProjects() {
     .sort((a, b) => a.label.localeCompare(b.label, "fr-FR"));
 }
 
-async function snapshot(projects?: Awaited<ReturnType<typeof listProjects>>) {
+async function snapshot(canWrite: boolean, projects?: Awaited<ReturnType<typeof listProjects>>) {
   const [ledger, effectiveProjects] = await Promise.all([
     listIntercompany(),
     projects ? Promise.resolve(projects) : listProjects(),
   ]);
-  return { ...ledger, projects: effectiveProjects, entity, canWrite: true };
+  return { ...ledger, projects: effectiveProjects, entity, canWrite };
 }
 
 export async function GET() {
   try {
-    await requirePermissionAdministrator();
+    const user = await getCurrentUser();
+    if (!user) return json({ error: "AUTH_REQUIRED" }, 401);
+    if (user.mustChangePassword) return json({ error: "PASSWORD_CHANGE_REQUIRED" }, 403);
+    if (!(await canViewIntercompany(user))) return json({ error: "INTERCOMPANY_FORBIDDEN" }, 403);
     if (!sharedIntercompanyAvailable()) return json({ error: "INTERCOMPANY_UNAVAILABLE" }, 503);
-    return json(await snapshot());
+    return json(await snapshot(user.canManagePermissions));
   } catch (cause) {
     return failure(cause);
   }
@@ -100,7 +105,7 @@ export async function POST(request: Request) {
       projects ??= await listProjects();
       return projects.find((project) => project.id === id) ?? null;
     });
-    return json(await snapshot(projects));
+    return json(await snapshot(true, projects));
   } catch (cause) {
     return failure(cause);
   }

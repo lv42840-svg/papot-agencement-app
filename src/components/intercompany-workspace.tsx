@@ -484,6 +484,7 @@ export function IntercompanyWorkspace({
               <small>Non compris dans le solde confirmé.</small>
             </div>
           </div>
+          {!data.canWrite && <p className="muted">Consultation en lecture seule.</p>}
           {data.canWrite && (
             <form onSubmit={create} style={cardStyle}>
               <h2>Ajouter une ligne</h2>
