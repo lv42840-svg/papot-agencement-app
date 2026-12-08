@@ -1,9 +1,15 @@
 import "server-only";
 import { z } from "zod";
-import { isLocalStorageMode, mutateLocalSnapshot, readLocalSnapshot } from "@/lib/local-db/runtime";
+import {
+  isLocalStorageMode,
+  mutateLocalSnapshot,
+  readLocalSnapshot,
+  withLocalDatabaseWrite,
+} from "@/lib/local-db/runtime";
 import { getServerDbPool, runServerDbMigrations, withServerDbTransaction } from "@/lib/server-db";
 import {
   applyIntercompanyCommand,
+  hourlyRateCentsSchema,
   intercompanyActorSchema,
   intercompanyCommandSchema,
   intercompanyProjectSchema,
@@ -14,12 +20,15 @@ import {
 } from "./domain";
 
 const RESOURCE = "intercompany-v1";
+const RATE_RESOURCE = "intercompany-hourly-rate-v1";
+const parseRate = (value: unknown) => hourlyRateCentsSchema.nullable().parse(value);
 const errorStatus: Record<string, number> = {
   INTERCOMPANY_INVALID: 400,
   INTERCOMPANY_FORBIDDEN: 403,
   INTERCOMPANY_NOT_FOUND: 404,
   INTERCOMPANY_PROJECT_NOT_FOUND: 404,
   INTERCOMPANY_CONFLICT: 409,
+  INTERCOMPANY_RATE_CHANGED: 409,
   INTERCOMPANY_UNAVAILABLE: 503,
 };
 export function intercompanyErrorStatus(error: unknown): { error: string; status: number } {
@@ -47,14 +56,37 @@ async function getReadyPool() {
 
 export async function listIntercompany() {
   if (isLocalStorageMode()) {
-    return intercompanySnapshot(readLocalSnapshot(RESOURCE, parseIntercompanyEntries).payload);
+    return {
+      ...intercompanySnapshot(readLocalSnapshot(RESOURCE, parseIntercompanyEntries).payload),
+      hourlyRateCents: readLocalSnapshot(RATE_RESOURCE, parseRate).payload,
+    };
   }
   const pool = await getReadyPool();
-  const result = await pool.query<{ entries: unknown }>(
-    "SELECT entries FROM papot_intercompany_state WHERE scope = 'global'",
+  const result = await pool.query<{ entries: unknown; hourly_rate_cents: number | null }>(
+    "SELECT entries, hourly_rate_cents FROM papot_intercompany_state WHERE scope = 'global'",
   );
   if (!result.rows[0]) throw new Error("INTERCOMPANY_UNAVAILABLE");
-  return intercompanySnapshot(parseIntercompanyEntries(result.rows[0].entries));
+  return {
+    ...intercompanySnapshot(parseIntercompanyEntries(result.rows[0].entries)),
+    hourlyRateCents: parseRate(result.rows[0].hourly_rate_cents),
+  };
+}
+
+export async function setIntercompanyHourlyRate(value: number) {
+  const rate = hourlyRateCentsSchema.parse(value);
+  if (isLocalStorageMode()) {
+    await mutateLocalSnapshot(RATE_RESOURCE, parseRate, () => ({
+      payload: rate,
+      result: undefined,
+    }));
+    return;
+  }
+  const pool = await getReadyPool();
+  const result = await pool.query(
+    "UPDATE papot_intercompany_state SET hourly_rate_cents = $1 WHERE scope = 'global'",
+    [rate],
+  );
+  if (result.rowCount !== 1) throw new Error("INTERCOMPANY_UNAVAILABLE");
 }
 
 export async function mutateIntercompany(
@@ -74,27 +106,30 @@ export async function mutateIntercompany(
       project = intercompanyProjectSchema.parse(match);
     }
   }
-  const mutate = (entries: ReturnType<typeof parseIntercompanyEntries>) => {
-    const next = applyIntercompanyCommand(entries, command, actor, project);
+  const mutate = (entries: ReturnType<typeof parseIntercompanyEntries>, rate: number | null) => {
+    const next = applyIntercompanyCommand(entries, command, actor, project, new Date(), rate);
     intercompanySnapshot(next);
     return next;
   };
 
   if (isLocalStorageMode()) {
-    await mutateLocalSnapshot(RESOURCE, parseIntercompanyEntries, ({ payload }) => ({
-      payload: mutate(payload),
-      result: undefined,
-    }));
+    await withLocalDatabaseWrite(async () => {
+      const rate = readLocalSnapshot(RATE_RESOURCE, parseRate).payload;
+      await mutateLocalSnapshot(RESOURCE, parseIntercompanyEntries, ({ payload }) => ({
+        payload: mutate(payload, rate),
+        result: undefined,
+      }));
+    });
     return;
   }
   const pool = await getReadyPool();
   await withServerDbTransaction(async (client) => {
-    const result = await client.query<{ entries: unknown }>(
-      "SELECT entries FROM papot_intercompany_state WHERE scope = 'global' FOR UPDATE",
+    const result = await client.query<{ entries: unknown; hourly_rate_cents: number | null }>(
+      "SELECT entries, hourly_rate_cents FROM papot_intercompany_state WHERE scope = 'global' FOR UPDATE",
     );
     if (!result.rows[0]) throw new Error("INTERCOMPANY_UNAVAILABLE");
     const entries = parseIntercompanyEntries(result.rows[0].entries);
-    const next = mutate(entries);
+    const next = mutate(entries, parseRate(result.rows[0].hourly_rate_cents));
     if (next !== entries) {
       await client.query(
         "UPDATE papot_intercompany_state SET entries = $1::jsonb WHERE scope = 'global'",

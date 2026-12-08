@@ -40,3 +40,22 @@ autorisés des deux applis voient ou modifient le registre depuis leur session.
 - Une ligne refusée ou annulée reste en historique et ne compte pas dans le solde.
   Pour corriger le montant d'une ligne validée, conserver la trace et convenir d'une
   correction avec l'autre société. Ne pas supprimer ni retoucher une ligne confirmée.
+
+## Heures réalisées
+
+Un administrateur règle le taux partagé dans **Agencement → Paramètres → Entre
+sociétés**. Le taux est vide à l’installation : aucun tarif n’est appliqué par
+défaut. Dans les deux apps, le type **Heures réalisées** demande la société qui
+a fait les heures, un nombre d’heures décimal, un motif et les rattachements
+habituels. Le serveur calcule le montant au centime et conserve sur chaque ligne
+le nombre d’heures et le taux appliqué. La confirmation reste à l’autre société.
+Un taux modifié ne change aucune ligne enregistrée, et une saisie qui affiche
+encore l’ancien taux est invitée à actualiser.
+
+Pour cette version, déployer d’abord Agencement (migration additive 25), puis
+la mise à jour ciblée Concept sur sa version de production, sans remplacer ses
+migrations ni sa configuration. L’ancien Concept peut consulter et valider les
+lignes d’heures, avec le détail dans la référence, mais ne propose pas encore
+la saisie des heures. Une fois les premières heures enregistrées, ne pas
+redéployer un Agencement antérieur en écriture : il ne conserve pas les
+métadonnées d’heures. Rien n’est envoyé à Pennylane ni à la paie.

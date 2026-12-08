@@ -115,3 +115,45 @@ test("le chantier Agencement ouvre son tableau intersociétés et son API locale
     ]),
   });
 });
+
+test("le taux admin valorise les nouvelles heures entre sociétés sans recalculer les anciennes", async ({
+  page,
+  request,
+}) => {
+  const credentials = { username: "audit-admin", password: "Isolated-test-password-2026" };
+  const bootstrap = await request.post("/api/auth/bootstrap-admin", {
+    data: {
+      ...credentials,
+      bootstrapToken: "isolated-e2e-bootstrap-token-only",
+      displayName: "Audit Admin",
+      email: "audit@example.test",
+    },
+  });
+  expect([200, 409]).toContain(bootstrap.status());
+  await page.goto("/login");
+  await page.getByLabel("Identifiant").fill(credentials.username);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await expect(page).toHaveURL(/\/desktop-ready$/);
+
+  async function setRate(rate: string) {
+    await page.goto("/settings/intercompany");
+    await page.getByLabel("Taux horaire (€/h)").fill(rate);
+    await page.getByRole("button", { name: "Enregistrer le taux" }).click();
+    await expect(page.getByRole("status")).toContainText("Taux enregistré");
+  }
+
+  await setRate("48,00");
+  await page.goto("/inter-societes");
+  await page.getByRole("combobox", { name: "Type", exact: true }).selectOption("HOURS");
+  await page.getByLabel("Nombre d’heures").fill("2,50");
+  await page.getByLabel("Motif", { exact: true }).fill("Heures intersociétés fictives");
+  await page.getByRole("button", { name: "Ajouter à vérifier" }).click();
+  const row = page.getByRole("row").filter({ hasText: "Heures intersociétés fictives" });
+  await expect(row).toContainText("120,00");
+  await expect(row).toContainText("2,5 h × 48,00");
+  await setRate("55,00");
+  await page.goto("/inter-societes");
+  await expect(row).toContainText("120,00");
+  await expect(row).toContainText("2,5 h × 48,00");
+});

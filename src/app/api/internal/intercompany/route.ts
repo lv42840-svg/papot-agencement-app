@@ -31,11 +31,37 @@ function authorized(request: Request) {
   return timingSafeEqual(digest(header), digest("Bearer " + secret));
 }
 
+async function bridgeSnapshot(request: Request) {
+  const snapshot = await listIntercompany();
+  if (request.headers.get("x-papot-intercompany-hours") === "1") return snapshot;
+  // Older Concept builds accept only the two original kinds; keep an hours line
+  // readable there without changing its stored amount, type or original reference.
+  const quantity = new Intl.NumberFormat("fr-FR");
+  const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+  return {
+    entries: snapshot.entries.map(({ work, ...entry }) =>
+      work
+        ? {
+            ...entry,
+            reference: [
+              `Heures réalisées : ${quantity.format(work.hoursHundredths / 100)} h × ${currency.format(work.hourlyRateCents / 100)}/h`,
+              entry.reference,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          }
+        : entry,
+    ),
+    confirmedBalanceCents: snapshot.confirmedBalanceCents,
+    pendingBalanceCents: snapshot.pendingBalanceCents,
+  };
+}
+
 export async function GET(request: Request) {
   if (!authorized(request)) return json({ error: "INTERCOMPANY_FORBIDDEN" }, 403);
   if (!sharedIntercompanyAvailable()) return json({ error: "INTERCOMPANY_UNAVAILABLE" }, 503);
   try {
-    return json(await listIntercompany());
+    return json(await bridgeSnapshot(request));
   } catch (cause) {
     const { error, status } = intercompanyErrorStatus(cause);
     return json({ error }, status);
@@ -64,7 +90,7 @@ export async function POST(request: Request) {
       { entity: "CONCEPT", name: actorName },
       async () => project ?? null,
     );
-    return json(await listIntercompany());
+    return json(await bridgeSnapshot(request));
   } catch (cause) {
     if (cause instanceof SyntaxError) return json({ error: "INTERCOMPANY_INVALID" }, 400);
     const { error, status } = intercompanyErrorStatus(cause);

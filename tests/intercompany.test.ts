@@ -135,3 +135,86 @@ describe("Compte partagé Concept / Libéral", () => {
     ).toBe(false);
   });
 });
+
+describe("Heures entre sociétés", () => {
+  const hours = {
+    action: "CREATE_HOURS",
+    id: "bc070000-0000-4000-8000-000000000003",
+    date: "2026-12-07",
+    payer: "CONCEPT",
+    hoursHundredths: 250,
+    expectedRateCents: 4800,
+    label: "Pose",
+  } satisfies Command;
+
+  it("verrouille le taux, calcule au centime et conserve le montant après mise à jour", () => {
+    const list = apply([], hours, concept, conceptProject, time, 4800);
+    expect(list[0]).toMatchObject({
+      kind: "ADVANCE",
+      status: "PENDING",
+      amountCents: 12000,
+      conceptProject,
+      work: { hoursHundredths: 250, hourlyRateCents: 4800 },
+    });
+    expect(apply(list, hours, concept, conceptProject, time, 5500)).toBe(list);
+    const confirmed = apply(
+      list,
+      {
+        action: "CONFIRM",
+        id: hours.id,
+        expectedUpdatedAt: list[0].updatedAt,
+      },
+      liberal,
+      liberalProject,
+      time,
+      5500,
+    );
+    expect(confirmed[0]).toMatchObject({ amountCents: 12000, liberalProject });
+    expect(intercompanySnapshot(parseIntercompanyEntries(confirmed))).toMatchObject({
+      confirmedBalanceCents: 12000,
+      pendingBalanceCents: 0,
+    });
+    const reverse = apply(
+      confirmed,
+      {
+        ...hours,
+        id: "bc070000-0000-4000-8000-000000000004",
+        payer: "LIBERAL",
+        hoursHundredths: 125,
+        expectedRateCents: 5500,
+      },
+      liberal,
+      liberalProject,
+      time,
+      5500,
+    );
+    expect(reverse[1].amountCents).toBe(6875);
+    expect(intercompanySnapshot(reverse).pendingBalanceCents).toBe(-6875);
+  });
+
+  it("refuse les tarifs obsolètes, les nombres invalides et le montant fourni par le client", () => {
+    expect(() => apply([], hours, concept, undefined, time, 5500)).toThrow(
+      "INTERCOMPANY_RATE_CHANGED",
+    );
+    expect(() => apply([], hours, concept, undefined, time, null)).toThrow(
+      "INTERCOMPANY_RATE_CHANGED",
+    );
+    for (const patch of [
+      { hoursHundredths: 0 },
+      { hoursHundredths: 2.5 },
+      { amountCents: 1 },
+      { expectedRateCents: -1 },
+    ]) {
+      expect(intercompanyCommandSchema.safeParse({ ...hours, ...patch }).success).toBe(false);
+    }
+    const halfCent = apply(
+      [],
+      { ...hours, hoursHundredths: 50, expectedRateCents: 5 },
+      concept,
+      undefined,
+      time,
+      5,
+    );
+    expect(halfCent[0].amountCents).toBe(3);
+  });
+});

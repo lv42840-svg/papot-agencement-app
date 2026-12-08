@@ -3,11 +3,13 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { canViewIntercompany } from "@/lib/intercompany/access";
+import { hourlyRateUpdateSchema } from "@/lib/intercompany/domain";
 import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
 import {
   intercompanyErrorStatus,
   listIntercompany,
   mutateIntercompany,
+  setIntercompanyHourlyRate,
 } from "@/lib/intercompany/service";
 
 export const runtime = "nodejs";
@@ -98,6 +100,11 @@ export async function POST(request: Request) {
     }
     const body: unknown = await request.json().catch(() => null);
     if (body === null) return json({ error: "INTERCOMPANY_INVALID" }, 400);
+    if (typeof body === "object" && "action" in body && body.action === "SET_HOURLY_RATE") {
+      const { hourlyRateCents } = hourlyRateUpdateSchema.parse(body);
+      await setIntercompanyHourlyRate(hourlyRateCents);
+      return json({ hourlyRateCents });
+    }
     // Lazy and cached: validate the operation before loading names; never hold a
     // ledger DB lock while reading the local chantier repository.
     let projects: Awaited<ReturnType<typeof listProjects>> | undefined;

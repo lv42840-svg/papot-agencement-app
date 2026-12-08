@@ -8,6 +8,7 @@ const stubs = vi.hoisted(() => ({
   loadChantiers: vi.fn(),
   list: vi.fn(),
   mutate: vi.fn(),
+  setRate: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -27,6 +28,7 @@ vi.mock("@/lib/intercompany/availability", () => ({
 vi.mock("@/lib/intercompany/service", () => ({
   listIntercompany: stubs.list,
   mutateIntercompany: stubs.mutate,
+  setIntercompanyHourlyRate: stubs.setRate,
   intercompanyErrorStatus: (error: unknown) =>
     error instanceof Error && error.message === "INTERCOMPANY_PROJECT_NOT_FOUND"
       ? { error: "INTERCOMPANY_PROJECT_NOT_FOUND", status: 404 }
@@ -131,6 +133,19 @@ describe("route Agencement du tableau intersociétés", () => {
     stubs.hasSpecialPermission.mockResolvedValue(false);
     expect((await GET()).status).toBe(403);
     expect(stubs.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("n’enregistre le taux que pour l’administrateur depuis la même origine", async () => {
+    const input = JSON.stringify({ action: "SET_HOURLY_RATE", hourlyRateCents: 4800 });
+    expect((await POST(post(input, "https://concept.papot.app"))).status).toBe(403);
+    expect(stubs.setRate).not.toHaveBeenCalled();
+    const update = await POST(post(input));
+    expect(await update.json()).toEqual({ hourlyRateCents: 4800 });
+    expect(stubs.setRate).toHaveBeenCalledWith(4800);
+    expect(stubs.mutate).not.toHaveBeenCalled();
+    stubs.authorize.mockRejectedValue(new Error("ADMIN_FORBIDDEN"));
+    expect((await POST(post(input))).status).toBe(403);
+    expect(stubs.setRate).toHaveBeenCalledTimes(1);
   });
 
   it("n’ouvre pas d’instance locale autonome en mode hors ligne", async () => {
