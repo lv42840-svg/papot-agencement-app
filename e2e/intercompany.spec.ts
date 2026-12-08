@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-const bridgeHeaders = { Authorization: "Bearer isolated-e2e-intercompany-bridge-token-only" };
+const bridgeHeaders = {
+  Authorization: "Bearer isolated-e2e-intercompany-bridge-token-only",
+  "X-Papot-Intercompany-Hours": "1",
+};
 const bridge = "/api/internal/intercompany";
 const app = "/api/desktop/intercompany";
 

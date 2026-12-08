@@ -156,4 +156,8 @@ test("le taux admin valorise les nouvelles heures entre sociétés sans recalcul
   await page.goto("/inter-societes");
   await expect(row).toContainText("120,00");
   await expect(row).toContainText("2,5 h × 48,00");
+  await row.getByText("Gérer la ligne").click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await row.getByRole("button", { name: "Annuler la ligne", exact: true }).click();
+  await expect(row.getByText("Annulé", { exact: true })).toBeVisible();
 });
