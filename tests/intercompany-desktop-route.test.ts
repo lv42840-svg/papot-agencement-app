@@ -2,11 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
   authorize: vi.fn(),
+  currentUser: vi.fn(),
+  hasSpecialPermission: vi.fn(),
   available: vi.fn(),
   loadChantiers: vi.fn(),
   list: vi.fn(),
   mutate: vi.fn(),
 }));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/session", () => ({ getCurrentUser: stubs.currentUser }));
+vi.mock("@/lib/auth/permissions", () => ({ hasSpecialPermission: stubs.hasSpecialPermission }));
 
 vi.mock("@/lib/auth/user-admin", () => ({
   requirePermissionAdministrator: stubs.authorize,
@@ -64,6 +70,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   stubs.available.mockReturnValue(true);
   stubs.authorize.mockResolvedValue({ displayName: "Admin de test" });
+  stubs.currentUser.mockResolvedValue({ id: "admin", canManagePermissions: true });
+  stubs.hasSpecialPermission.mockResolvedValue(false);
   stubs.loadChantiers.mockResolvedValue({
     chantiers: [
       {
@@ -90,11 +98,39 @@ describe("route Agencement du tableau intersociétés", () => {
     ["ADMIN_FORBIDDEN", 403],
   ])("refuse %s avant de lire ou de modifier", async (code, status) => {
     stubs.authorize.mockRejectedValue(new Error(code));
+    stubs.currentUser.mockResolvedValue(
+      code === "AUTH_REQUIRED"
+        ? null
+        : {
+            id: "other",
+            canManagePermissions: false,
+            mustChangePassword: code === "PASSWORD_CHANGE_REQUIRED",
+          },
+    );
     expect((await GET()).status).toBe(status);
     expect((await POST(post())).status).toBe(status);
     expect(stubs.list).not.toHaveBeenCalled();
     expect(stubs.loadChantiers).not.toHaveBeenCalled();
     expect(stubs.mutate).not.toHaveBeenCalled();
+  });
+
+  it("autorise uniquement la lecture après attribution du droit dédié, puis le retire sans changer le rôle", async () => {
+    stubs.currentUser.mockResolvedValue({
+      id: "reader",
+      canManagePermissions: false,
+      mustChangePassword: false,
+    });
+    stubs.authorize.mockRejectedValue(new Error("ADMIN_FORBIDDEN"));
+    stubs.hasSpecialPermission.mockResolvedValue(true);
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ canWrite: false });
+    expect(stubs.hasSpecialPermission).toHaveBeenCalledWith("reader", "intercompany.view");
+    expect((await POST(post())).status).toBe(403);
+    expect(stubs.mutate).not.toHaveBeenCalled();
+    stubs.hasSpecialPermission.mockResolvedValue(false);
+    expect((await GET()).status).toBe(403);
+    expect(stubs.list).toHaveBeenCalledTimes(1);
   });
 
   it("n’ouvre pas d’instance locale autonome en mode hors ligne", async () => {

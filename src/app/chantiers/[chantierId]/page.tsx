@@ -1,6 +1,7 @@
 import { ChantierWorkspace } from "@/components/chantier-workspace";
 import { DesktopAppShell } from "@/components/desktop-app-shell";
 import { requireUser } from "@/lib/auth/session";
+import { canViewIntercompany } from "@/lib/intercompany/access";
 import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export default async function ChantierPage({
     <DesktopAppShell>
       <ChantierWorkspace
         chantierId={chantierId}
-        canViewIntercompany={user.canManagePermissions && sharedIntercompanyAvailable()}
+        canViewIntercompany={sharedIntercompanyAvailable() && (await canViewIntercompany(user))}
       />
     </DesktopAppShell>
   );

@@ -97,6 +97,11 @@ export const SPECIAL_PERMISSIONS = [
     moduleKey: "billing",
   },
   {
+    key: "intercompany.view",
+    label: "Afficher Entre sociétés (lecture seule)",
+    moduleKey: "pilotage",
+  },
+  {
     key: "dashboard.view_global",
     label: "Voir le tableau de bord global",
     moduleKey: "pilotage",

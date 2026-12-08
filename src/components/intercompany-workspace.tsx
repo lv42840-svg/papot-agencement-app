@@ -155,10 +155,13 @@ function ProjectSelect({
   const selectId = useId();
   const [query, setQuery] = useState("");
   const terms = chantierSearchText(query).split(" ").filter(Boolean);
-  const matches = terms.length === 0 ? projects : projects.filter((project) => {
-    const searchable = chantierSearchText(project.label);
-    return terms.every((term) => searchable.includes(term));
-  });
+  const matches =
+    terms.length === 0
+      ? projects
+      : projects.filter((project) => {
+          const searchable = chantierSearchText(project.label);
+          return terms.every((term) => searchable.includes(term));
+        });
   const retained = matches.some((project) => project.id === value)
     ? undefined
     : projects.find((project) => project.id === value);
@@ -194,7 +197,9 @@ function ProjectSelect({
         <option value="">{emptyLabel}</option>
         {retained && <option value={retained.id}>{retained.label}</option>}
         {matches.map((project) => (
-          <option key={project.id} value={project.id}>{project.label}</option>
+          <option key={project.id} value={project.id}>
+            {project.label}
+          </option>
         ))}
       </select>
       {terms.length > 0 && (
@@ -484,6 +489,7 @@ export function IntercompanyWorkspace({
               <small>Non compris dans le solde confirmé.</small>
             </div>
           </div>
+          {!data.canWrite && <p className="muted">Consultation en lecture seule.</p>}
           {data.canWrite && (
             <form onSubmit={create} style={cardStyle}>
               <h2>Ajouter une ligne</h2>
@@ -563,9 +569,7 @@ export function IntercompanyWorkspace({
                 </label>
                 <ProjectSelect
                   selectionLabel={`Chantier ${entities[data.entity]} (facultatif)`}
-                  value={
-                    data.projects.some((project) => project.id === projectId) ? projectId : ""
-                  }
+                  value={data.projects.some((project) => project.id === projectId) ? projectId : ""}
                   projects={data.projects}
                   onChange={setProjectId}
                   emptyLabel="Sans rattachement"
