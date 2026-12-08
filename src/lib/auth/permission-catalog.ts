@@ -102,6 +102,11 @@ export const SPECIAL_PERMISSIONS = [
     moduleKey: "pilotage",
   },
   {
+    key: "intercompany.write",
+    label: "Saisir et gérer les lignes Entre sociétés",
+    moduleKey: "pilotage",
+  },
+  {
     key: "dashboard.view_global",
     label: "Voir le tableau de bord global",
     moduleKey: "pilotage",

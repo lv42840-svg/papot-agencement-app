@@ -5,7 +5,15 @@ import Link from "next/link";
 export function SettingsSectionNav({
   active,
 }: {
-  active: "company" | "users" | "entries" | "emails" | "billing" | "pennylane" | "chantiers";
+  active:
+    | "company"
+    | "users"
+    | "entries"
+    | "emails"
+    | "billing"
+    | "pennylane"
+    | "chantiers"
+    | "intercompany";
 }) {
   return (
     <nav className="settingsSectionNav" aria-label="Paramètres">
@@ -29,6 +37,12 @@ export function SettingsSectionNav({
       </Link>
       <Link className={active === "chantiers" ? "isActive" : undefined} href="/settings/chantiers">
         Dossiers chantiers
+      </Link>
+      <Link
+        className={active === "intercompany" ? "isActive" : undefined}
+        href="/settings/intercompany"
+      >
+        Entre sociétés
       </Link>
       <style jsx global>{`
         .settingsSectionNav {

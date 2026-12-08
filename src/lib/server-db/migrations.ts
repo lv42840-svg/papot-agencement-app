@@ -915,6 +915,15 @@ export async function runServerDbMigrations(
       VALUES (24, 'intercompany_balance') ON CONFLICT (version) DO NOTHING
     `);
 
+    await client.query(`
+      ALTER TABLE papot_intercompany_state
+      ADD COLUMN IF NOT EXISTS hourly_rate_cents INTEGER CHECK (hourly_rate_cents BETWEEN 1 AND 1000000)
+    `);
+    await client.query(`
+      INSERT INTO papot_schema_migrations (version, name)
+      VALUES (25, 'intercompany_hourly_rate') ON CONFLICT (version) DO NOTHING
+    `);
+
     if (freshWebBootstrapEnabled(env)) {
       await ensureFreshWebBootstrap(client);
     }

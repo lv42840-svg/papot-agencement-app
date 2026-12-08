@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hourlyAmountCents, MAX_HOURS_HUNDREDTHS, MAX_HOURLY_RATE_CENTS } from "./hourly";
 
 export const entitySchema = z.enum(["CONCEPT", "LIBERAL"]);
 export type Entity = z.infer<typeof entitySchema>;
@@ -10,8 +11,27 @@ const kind = z.enum(["ADVANCE", "SETTLEMENT"]);
 const amount = z.number().int().safe().min(1).max(10_000_000_00);
 const date = z.string().date();
 const actionFields = { id: idSchema, expectedUpdatedAt: dateTime };
+const hoursHundredths = z.number().int().min(1).max(MAX_HOURS_HUNDREDTHS);
+export const hourlyRateCentsSchema = z.number().int().min(1).max(MAX_HOURLY_RATE_CENTS);
+export const hourlyRateUpdateSchema = z
+  .object({ action: z.literal("SET_HOURLY_RATE"), hourlyRateCents: hourlyRateCentsSchema })
+  .strict();
+const work = z.object({ hoursHundredths, hourlyRateCents: hourlyRateCentsSchema }).strict();
 
 export const intercompanyCommandSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("CREATE_HOURS"),
+      id: idSchema,
+      date,
+      payer: entitySchema,
+      hoursHundredths,
+      expectedRateCents: hourlyRateCentsSchema,
+      label: text(300),
+      reference: z.string().trim().max(500).optional(),
+      projectId: projectId.nullable().optional(),
+    })
+    .strict(),
   z
     .object({
       action: z.literal("CREATE"),
@@ -84,6 +104,7 @@ const entrySchema = z.object({
   decidedAt: dateTime.nullable(),
   updatedAt: dateTime,
   projectHistory: z.array(projectHistory),
+  work: work.optional(),
 });
 export type IntercompanyEntry = z.infer<typeof entrySchema>;
 const storedEntries = z.array(entrySchema);
@@ -126,18 +147,29 @@ export function applyIntercompanyCommand(
   actor: Actor,
   project: ProjectRef | null | undefined,
   now = new Date(),
+  hourlyRateCents: number | null = null,
 ): IntercompanyEntry[] {
   const projectKey = actor.entity === "CONCEPT" ? "conceptProject" : "liberalProject";
   const existing = entries.find((entry) => entry.id === command.id);
-  if (command.action === "CREATE") {
+  if (command.action === "CREATE" || command.action === "CREATE_HOURS") {
+    const isHours = command.action === "CREATE_HOURS";
+    const details = isHours
+      ? { hoursHundredths: command.hoursHundredths, hourlyRateCents: command.expectedRateCents }
+      : undefined;
+    const entryKind = isHours ? "ADVANCE" : command.kind;
+    const amountCents = isHours
+      ? hourlyAmountCents(command.hoursHundredths, command.expectedRateCents)
+      : command.amountCents;
     if (existing) {
       if (
         existing.createdByEntity !== actor.entity ||
         existing.createdBy !== actor.name ||
         existing.date !== command.date ||
-        existing.kind !== command.kind ||
+        existing.kind !== entryKind ||
+        existing.work?.hoursHundredths !== details?.hoursHundredths ||
+        existing.work?.hourlyRateCents !== details?.hourlyRateCents ||
         existing.payer !== command.payer ||
-        existing.amountCents !== command.amountCents ||
+        existing.amountCents !== amountCents ||
         existing.label !== command.label ||
         existing.reference !== (command.reference ?? "")
       )
@@ -145,15 +177,19 @@ export function applyIntercompanyCommand(
       // A repeated submit of the same request never overwrites later decisions or tags.
       return entries;
     }
+    if (isHours && (hourlyRateCents === null || hourlyRateCents !== command.expectedRateCents))
+      throw new Error("INTERCOMPANY_RATE_CHANGED");
+    if (!amount.safeParse(amountCents).success) throw new Error("INTERCOMPANY_INVALID");
     const at = now.toISOString();
     return [
       ...entries,
       {
         id: command.id,
         date: command.date,
-        kind: command.kind,
+        kind: entryKind,
         payer: command.payer,
-        amountCents: command.amountCents,
+        amountCents,
+        ...(details ? { work: details } : {}),
         label: command.label,
         reference: command.reference ?? "",
         createdByEntity: actor.entity,

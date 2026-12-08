@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  hourlyAmountCents,
+  MAX_HOURS_HUNDREDTHS,
+  parsePositiveHundredths,
+} from "@/lib/intercompany/hourly";
 
 type Entity = "CONCEPT" | "LIBERAL";
 type Kind = "ADVANCE" | "SETTLEMENT";
@@ -24,6 +29,7 @@ type Entry = {
   decidedBy: string | null;
   decidedAt: string | null;
   updatedAt: string;
+  work?: { hoursHundredths: number; hourlyRateCents: number };
 };
 type Snapshot = {
   entries: Entry[];
@@ -32,6 +38,7 @@ type Snapshot = {
   pendingBalanceCents: number;
   entity: Entity;
   canWrite: boolean;
+  hourlyRateCents?: number | null;
 };
 type Decision = "CONFIRM" | "REJECT" | "CANCEL" | "SET_PROJECT";
 type Create = {
@@ -45,8 +52,14 @@ type Create = {
   reference?: string;
   projectId?: string;
 };
+type CreateHours = Omit<Create, "action" | "kind" | "amountCents"> & {
+  action: "CREATE_HOURS";
+  hoursHundredths: number;
+  expectedRateCents: number;
+};
 type Command =
   | Create
+  | CreateHours
   | {
       action: Decision;
       id: string;
@@ -79,6 +92,7 @@ const prettyDate = new Intl.DateTimeFormat("fr-FR", {
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 const other = (entity: Entity): Entity => (entity === "CONCEPT" ? "LIBERAL" : "CONCEPT");
 const money = (cents: number) => euros.format(cents / 100);
+const hoursLabel = (units: number) => new Intl.NumberFormat("fr-FR").format(units / 100);
 const dateLabel = (date: string) => prettyDate.format(new Date(date.slice(0, 10) + "T12:00:00Z"));
 const balanceText = (cents: number) =>
   cents === 0
@@ -322,7 +336,8 @@ export function IntercompanyWorkspace({
   const [statusFilter, setStatusFilter] = useState<Status | "">("");
   const [projectFilter, setProjectFilter] = useState(initialProjectId);
   const [date, setDate] = useState(today);
-  const [kind, setKind] = useState<Kind>("ADVANCE");
+  const [kind, setKind] = useState<Kind | "HOURS">("ADVANCE");
+  const [hours, setHours] = useState("");
   const [payer, setPayer] = useState<Entity | "">("");
   const [amount, setAmount] = useState("");
   const [label, setLabel] = useState("");
@@ -374,12 +389,20 @@ export function IntercompanyWorkspace({
         cache: "no-store",
         body: JSON.stringify(command),
       });
-      if (!response.ok) throw new Error(requestError(response.status));
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null);
+        throw new Error(
+          errorBody?.error === "INTERCOMPANY_RATE_CHANGED"
+            ? "Le taux a changé. Actualisez le tableau avant d’ajouter ces heures."
+            : requestError(response.status),
+        );
+      }
       const snapshot: Snapshot = await response.json();
       setData(snapshot);
-      if (command.action === "CREATE") {
+      if (command.action === "CREATE" || command.action === "CREATE_HOURS") {
         previousCreate.current = null;
         setAmount("");
+        setHours("");
         setLabel("");
         setReference("");
         setNotice("Ligne envoyée à l’autre entité pour vérification.");
@@ -403,22 +426,33 @@ export function IntercompanyWorkspace({
     event.preventDefault();
     if (!data) return;
     const amountCents = amountInCents(amount);
-    if (!date || amountCents === null || !label.trim()) {
-      setError(
-        "Renseignez une date, un motif et un montant positif avec deux décimales au maximum.",
-      );
+    const hoursHundredths = parsePositiveHundredths(hours, MAX_HOURS_HUNDREDTHS);
+    const rate = data.hourlyRateCents;
+    if (!date || !label.trim()) {
+      setError("Renseignez une date et un motif.");
       return;
     }
-    const form: Omit<Create, "id"> = {
-      action: "CREATE",
-      kind,
+    const base = {
       date,
       payer: payer || data.entity,
-      amountCents,
       label: label.trim(),
       ...(reference.trim() ? { reference: reference.trim() } : {}),
       ...(data.projects.some((project) => project.id === projectId) ? { projectId } : {}),
     };
+    let form: Omit<Create, "id"> | Omit<CreateHours, "id">;
+    if (kind === "HOURS") {
+      if (!rate || !hoursHundredths || !hourlyAmountCents(hoursHundredths, rate)) {
+        setError("Renseignez des heures positives et vérifiez le taux réglé dans les paramètres.");
+        return;
+      }
+      form = { ...base, action: "CREATE_HOURS", hoursHundredths, expectedRateCents: rate };
+    } else {
+      if (amountCents === null) {
+        setError("Renseignez un montant positif avec deux décimales au maximum.");
+        return;
+      }
+      form = { ...base, action: "CREATE", kind, amountCents };
+    }
     const key = JSON.stringify(form);
     if (previousCreate.current?.key !== key)
       previousCreate.current = { key, id: crypto.randomUUID() };
@@ -519,14 +553,15 @@ export function IntercompanyWorkspace({
                   <select
                     style={inputStyle}
                     value={kind}
-                    onChange={(event) => setKind(event.target.value as Kind)}
+                    onChange={(event) => setKind(event.target.value as Kind | "HOURS")}
                   >
                     <option value="ADVANCE">{kinds.ADVANCE}</option>
                     <option value="SETTLEMENT">{kinds.SETTLEMENT}</option>
+                    <option value="HOURS">Heures réalisées</option>
                   </select>
                 </label>
                 <label style={fieldStyle}>
-                  Entité qui a payé{" "}
+                  {kind === "HOURS" ? "Société qui a fait les heures" : "Entité qui a payé"}{" "}
                   <select
                     style={inputStyle}
                     value={payer || data.entity}
@@ -536,18 +571,48 @@ export function IntercompanyWorkspace({
                     <option value="LIBERAL">{entities.LIBERAL}</option>
                   </select>
                 </label>
-                <label style={fieldStyle}>
-                  Montant (€){" "}
-                  <input
-                    style={inputStyle}
-                    required
-                    inputMode="decimal"
-                    maxLength={16}
-                    placeholder="300,00"
-                    value={amount}
-                    onChange={(event) => setAmount(event.target.value)}
-                  />
-                </label>
+                {kind === "HOURS" ? (
+                  <div style={fieldStyle}>
+                    <label style={fieldStyle}>
+                      Nombre d’heures
+                      <input
+                        style={inputStyle}
+                        required
+                        inputMode="decimal"
+                        maxLength={8}
+                        placeholder="2,50"
+                        value={hours}
+                        onChange={(event) => setHours(event.target.value)}
+                      />
+                    </label>
+                    {data.hourlyRateCents ? (
+                      <small>
+                        Taux : {money(data.hourlyRateCents)}/h · Montant :{" "}
+                        {money(
+                          hourlyAmountCents(
+                            parsePositiveHundredths(hours, MAX_HOURS_HUNDREDTHS) ?? 0,
+                            data.hourlyRateCents,
+                          ),
+                        )}
+                      </small>
+                    ) : (
+                      <small>Taux non défini. Ouvrir Paramètres → Entre sociétés.</small>
+                    )}
+                  </div>
+                ) : (
+                  <label style={fieldStyle}>
+                    Montant (€){" "}
+                    <input
+                      style={inputStyle}
+                      required
+                      inputMode="decimal"
+                      maxLength={16}
+                      placeholder="300,00"
+                      value={amount}
+                      onChange={(event) => setAmount(event.target.value)}
+                    />
+                  </label>
+                )}
                 <label style={fieldStyle}>
                   Motif{" "}
                   <input
@@ -575,7 +640,11 @@ export function IntercompanyWorkspace({
                   emptyLabel="Sans rattachement"
                 />
                 <div style={{ alignSelf: "end" }}>
-                  <button className="primaryButton" type="submit">
+                  <button
+                    className="primaryButton"
+                    type="submit"
+                    disabled={kind === "HOURS" && !data.hourlyRateCents}
+                  >
                     Ajouter à vérifier
                   </button>
                 </div>
@@ -636,7 +705,7 @@ export function IntercompanyWorkspace({
                       {[
                         "Date",
                         "Motif et pièce",
-                        "Paiement",
+                        "Mouvement",
                         "Chantier Concept",
                         "Chantier Libéral",
                         "État",
@@ -660,7 +729,13 @@ export function IntercompanyWorkspace({
                         </td>
                         <td style={cellStyle}>
                           <strong>{money(entry.amountCents)}</strong>
-                          <div>{kinds[entry.kind]}</div>
+                          <div>{entry.work ? "Heures réalisées" : kinds[entry.kind]}</div>
+                          {entry.work && (
+                            <small>
+                              {hoursLabel(entry.work.hoursHundredths)} h ×{" "}
+                              {money(entry.work.hourlyRateCents)}/h
+                            </small>
+                          )}
                           <small>
                             {entities[entry.payer]} {entry.kind === "ADVANCE" ? "pour" : "vers"}{" "}
                             {entities[other(entry.payer)]}
