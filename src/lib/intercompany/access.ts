@@ -1,13 +1,18 @@
 import "server-only";
 
-import { hasSpecialPermission } from "@/lib/auth/permissions";
+import { listSpecialPermissions } from "@/lib/auth/permissions";
 import type { CurrentUser } from "@/lib/auth/session";
 
-export function canViewIntercompany(
-  user: Pick<CurrentUser, "id" | "canManagePermissions" | "mustChangePassword">,
-) {
-  return (
-    !user.mustChangePassword &&
-    (user.canManagePermissions || hasSpecialPermission(user.id, "intercompany.view"))
-  );
+type User = Pick<CurrentUser, "id" | "canManagePermissions" | "mustChangePassword">;
+
+export async function intercompanyAccess(user: User) {
+  if (user.mustChangePassword) return { canRead: false, canWrite: false };
+  if (user.canManagePermissions) return { canRead: true, canWrite: true };
+  const permissions = await listSpecialPermissions(user.id);
+  const canWrite = permissions.includes("intercompany.write");
+  return { canRead: canWrite || permissions.includes("intercompany.view"), canWrite };
+}
+
+export async function canViewIntercompany(user: User) {
+  return (await intercompanyAccess(user)).canRead;
 }

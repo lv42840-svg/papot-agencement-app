@@ -26,7 +26,7 @@ import, export ou écriture Pennylane. Aucune opération existante n'est reprise
    pas avec de fausses dépenses sur la production.
 
 Sans secret, le pont inter-applications refuse tout accès. Le secret représente
-uniquement Concept, sans accès aux autres modules. Seuls les comptes administrateurs
+uniquement Concept, sans accès aux autres modules. Par défaut, seuls les comptes administrateurs
 autorisés des deux applis voient ou modifient le registre depuis leur session.
 
 ## Recette
@@ -59,3 +59,8 @@ lignes d’heures, avec le détail dans la référence, mais ne propose pas enco
 la saisie des heures. Une fois les premières heures enregistrées, ne pas
 redéployer un Agencement antérieur en écriture : il ne conserve pas les
 métadonnées d’heures. Rien n’est envoyé à Pennylane ni à la paie.
+
+Dans Agencement, le droit individuel **Saisir et gérer les lignes Entre
+sociétés** donne accès au tableau et à ses actions sans donner le rôle
+administrateur. Il ne permet pas de modifier le taux. Le droit d’affichage seul
+reste en lecture seule.

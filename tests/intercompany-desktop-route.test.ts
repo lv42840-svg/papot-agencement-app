@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const stubs = vi.hoisted(() => ({
-  authorize: vi.fn(),
   currentUser: vi.fn(),
-  hasSpecialPermission: vi.fn(),
+  listSpecialPermissions: vi.fn(),
   available: vi.fn(),
   loadChantiers: vi.fn(),
   list: vi.fn(),
@@ -13,10 +12,9 @@ const stubs = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: stubs.currentUser }));
-vi.mock("@/lib/auth/permissions", () => ({ hasSpecialPermission: stubs.hasSpecialPermission }));
+vi.mock("@/lib/auth/permissions", () => ({ listSpecialPermissions: stubs.listSpecialPermissions }));
 
 vi.mock("@/lib/auth/user-admin", () => ({
-  requirePermissionAdministrator: stubs.authorize,
   userAdminErrorStatus: (error: string) => (error === "AUTH_REQUIRED" ? 401 : 403),
 }));
 vi.mock("@/lib/chantiers/create-repository", () => ({
@@ -71,9 +69,12 @@ function post(
 beforeEach(() => {
   vi.resetAllMocks();
   stubs.available.mockReturnValue(true);
-  stubs.authorize.mockResolvedValue({ displayName: "Admin de test" });
-  stubs.currentUser.mockResolvedValue({ id: "admin", canManagePermissions: true });
-  stubs.hasSpecialPermission.mockResolvedValue(false);
+  stubs.currentUser.mockResolvedValue({
+    id: "admin",
+    displayName: "Admin de test",
+    canManagePermissions: true,
+  });
+  stubs.listSpecialPermissions.mockResolvedValue([]);
   stubs.loadChantiers.mockResolvedValue({
     chantiers: [
       {
@@ -99,7 +100,6 @@ describe("route Agencement du tableau intersociétés", () => {
     ["PASSWORD_CHANGE_REQUIRED", 403],
     ["ADMIN_FORBIDDEN", 403],
   ])("refuse %s avant de lire ou de modifier", async (code, status) => {
-    stubs.authorize.mockRejectedValue(new Error(code));
     stubs.currentUser.mockResolvedValue(
       code === "AUTH_REQUIRED"
         ? null
@@ -122,15 +122,14 @@ describe("route Agencement du tableau intersociétés", () => {
       canManagePermissions: false,
       mustChangePassword: false,
     });
-    stubs.authorize.mockRejectedValue(new Error("ADMIN_FORBIDDEN"));
-    stubs.hasSpecialPermission.mockResolvedValue(true);
+    stubs.listSpecialPermissions.mockResolvedValue(["intercompany.view"]);
     const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ canWrite: false });
-    expect(stubs.hasSpecialPermission).toHaveBeenCalledWith("reader", "intercompany.view");
+    expect(stubs.listSpecialPermissions).toHaveBeenCalledWith("reader");
     expect((await POST(post())).status).toBe(403);
     expect(stubs.mutate).not.toHaveBeenCalled();
-    stubs.hasSpecialPermission.mockResolvedValue(false);
+    stubs.listSpecialPermissions.mockResolvedValue([]);
     expect((await GET()).status).toBe(403);
     expect(stubs.list).toHaveBeenCalledTimes(1);
   });
@@ -143,9 +142,34 @@ describe("route Agencement du tableau intersociétés", () => {
     expect(await update.json()).toEqual({ hourlyRateCents: 4800 });
     expect(stubs.setRate).toHaveBeenCalledWith(4800);
     expect(stubs.mutate).not.toHaveBeenCalled();
-    stubs.authorize.mockRejectedValue(new Error("ADMIN_FORBIDDEN"));
+    stubs.currentUser.mockResolvedValue({
+      id: "editor",
+      displayName: "Gestion test",
+      canManagePermissions: false,
+    });
+    stubs.listSpecialPermissions.mockResolvedValue(["intercompany.write"]);
     expect((await POST(post(input))).status).toBe(403);
     expect(stubs.setRate).toHaveBeenCalledTimes(1);
+  });
+
+  it("permet la gestion du registre sans droit admin et retire immédiatement le droit", async () => {
+    stubs.currentUser.mockResolvedValue({
+      id: "editor",
+      displayName: "Gestion test",
+      canManagePermissions: false,
+    });
+    stubs.listSpecialPermissions.mockResolvedValue(["intercompany.write"]);
+    expect(await (await GET()).json()).toMatchObject({ canWrite: true });
+    expect((await POST(post())).status).toBe(200);
+    expect(stubs.mutate).toHaveBeenCalledWith(
+      create,
+      { entity: "LIBERAL", name: "Gestion test" },
+      expect.any(Function),
+    );
+    stubs.listSpecialPermissions.mockResolvedValue(["intercompany.view"]);
+    expect(await (await GET()).json()).toMatchObject({ canWrite: false });
+    expect((await POST(post())).status).toBe(403);
+    expect(stubs.mutate).toHaveBeenCalledTimes(1);
   });
 
   it("n’ouvre pas d’instance locale autonome en mode hors ligne", async () => {
