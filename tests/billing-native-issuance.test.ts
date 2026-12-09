@@ -17,7 +17,7 @@ import {
 } from "../src/lib/billing/native-issuance";
 import {
   configureNativeInvoiceNumbering,
-  OBAT_NATIVE_INVOICE_FORMAT,
+  FAC_NATIVE_INVOICE_FORMAT,
 } from "../src/lib/billing/native-invoice-numbering";
 import { issueNativeCreditNote } from "../src/lib/billing/native-credit-notes";
 import { simulateBillingTestInvoice } from "../src/lib/billing/test-sandbox";
@@ -544,7 +544,7 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     expect(second.nativeInvoiceLedger?.lastOrdinal).toBe(2);
   });
 
-  it("reprend le format Obat validé sans toucher au mode TEST et traverse janvier sans remise à zéro", () => {
+  it("reprend le format historique validé sans toucher au mode TEST et traverse janvier sans remise à zéro", () => {
     const a = makeDraft();
     const b = makeDraft({
       ...source,
@@ -555,7 +555,7 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     const inputB = { ...prepare(b.id, b.updatedAt), dueOn: "2027-01-30" };
     const cutover = {
       numbering: {
-        format: OBAT_NATIVE_INVOICE_FORMAT,
+        format: FAC_NATIVE_INVOICE_FORMAT,
         firstCounter: 12266,
         lastExternalIssuedOn: "2026-12-30",
       },

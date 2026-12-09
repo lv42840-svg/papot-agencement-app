@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("l’administrateur prévisualise et enregistre la reprise Obat sans émettre", async ({
+test("l’administrateur prévisualise et enregistre la reprise du compteur sans émettre", async ({
   page,
   request,
 }) => {

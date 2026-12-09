@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { BillingPayload } from "./domain";
 
 export const DEFAULT_NATIVE_INVOICE_FORMAT = "PA-{AAAA}-{N:6}";
-export const OBAT_NATIVE_INVOICE_FORMAT = "FAC{AAAA}{MM}{N}";
+export const FAC_NATIVE_INVOICE_FORMAT = "FAC{AAAA}{MM}{N}";
 
 // A fixed textual prefix, year, optional month and exactly one trailing counter.
 const formatParts =
@@ -107,7 +107,7 @@ export function assertNativeInvoiceNumberAvailable(
   }
   if (!numbering || nextCounter === undefined) return;
   // Imported records may be partial, so never require them to attest that the
-  // chosen counter is the exact next Obat counter, but reject known backward steps.
+  // chosen counter is the exact next external counter, but reject known backward steps.
   const relevant = payload.financialLedger?.invoices ?? [];
   for (const invoice of relevant) {
     const format = numbering.format;

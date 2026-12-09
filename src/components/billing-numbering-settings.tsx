@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   DEFAULT_NATIVE_INVOICE_FORMAT,
-  OBAT_NATIVE_INVOICE_FORMAT,
+  FAC_NATIVE_INVOICE_FORMAT,
   formatNativeInvoiceNumber,
   nativeInvoiceNumberingSchema,
   type nativeInvoiceNumberingSnapshot,
@@ -27,7 +27,7 @@ const errors: Record<string, string> = {
 
 export function BillingNumberingSettings() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [format, setFormat] = useState(OBAT_NATIVE_INVOICE_FORMAT);
+  const [format, setFormat] = useState(FAC_NATIVE_INVOICE_FORMAT);
   const [counter, setCounter] = useState("");
   const [lastDate, setLastDate] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -132,7 +132,7 @@ export function BillingNumberingSettings() {
             />
           </label>
           <p>
-            Exemple Obat : <code>{OBAT_NATIVE_INVOICE_FORMAT}</code>. {"{AAAA}"} pour l’année,
+            Exemple de reprise : <code>{FAC_NATIVE_INVOICE_FORMAT}</code>. {"{AAAA}"} pour l’année,
             {" {MM}"} pour le mois, {"{N}"} pour le compteur, ou {"{N:6}"} pour six chiffres
             minimum. Le compteur ne repart pas à zéro quand le mois change.
           </p>
@@ -152,7 +152,7 @@ export function BillingNumberingSettings() {
             />
           </label>
           <label>
-            Date de la dernière facture Obat (facultatif)
+            Date de la dernière facture de l’ancien logiciel (facultatif)
             <input
               type="date"
               value={lastDate}
@@ -176,7 +176,7 @@ export function BillingNumberingSettings() {
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             {
-              " Je confirme le compteur. À partir du basculement, je n’émettrai plus dans Obat sur cette série."
+              " Je confirme le compteur. À partir du basculement, je n’utiliserai plus cette série dans l’ancien logiciel."
             }
           </label>
           <div>

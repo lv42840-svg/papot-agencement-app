@@ -6,7 +6,7 @@ import {
   formatNativeInvoiceNumber,
   nativeInvoiceNumberingSchema,
   nativeInvoiceNumberingSnapshot,
-  OBAT_NATIVE_INVOICE_FORMAT,
+  FAC_NATIVE_INVOICE_FORMAT,
   type UpdateNativeInvoiceNumbering,
 } from "../src/lib/billing/native-invoice-numbering";
 
@@ -20,15 +20,15 @@ import { GET, POST } from "../src/app/api/admin/invoice-numbering/route";
 
 const empty = (): BillingPayload => ({ schemaVersion: 1, drafts: [] });
 const input: UpdateNativeInvoiceNumbering = {
-  numbering: { format: OBAT_NATIVE_INVOICE_FORMAT, firstCounter: 12266 },
+  numbering: { format: FAC_NATIVE_INVOICE_FORMAT, firstCounter: 12266 },
   expectedNumbering: null,
   expectedFirstNumber: "FAC20261212266",
   confirmed: true,
 };
 
-describe("réglage de reprise Obat", () => {
+describe("réglage de reprise historique", () => {
   it("reproduit exactement l’exemple et valide un format borné", () => {
-    expect(formatNativeInvoiceNumber(OBAT_NATIVE_INVOICE_FORMAT, "2026-12-09", 12265)).toBe(
+    expect(formatNativeInvoiceNumber(FAC_NATIVE_INVOICE_FORMAT, "2026-12-09", 12265)).toBe(
       "FAC20261212265",
     );
     for (const format of [
