@@ -5,6 +5,7 @@ import {
   approveBillingDraft,
   createBillingDraft,
   createDirectBillingDraft,
+  parseBillingPayload,
   type BillingPayload,
   type BillingSource,
 } from "../src/lib/billing/domain";
@@ -14,6 +15,12 @@ import {
   issueNativeInvoice,
   type IssueNativeInvoiceInput,
 } from "../src/lib/billing/native-issuance";
+import {
+  configureNativeInvoiceNumbering,
+  FAC_NATIVE_INVOICE_FORMAT,
+} from "../src/lib/billing/native-invoice-numbering";
+import { issueNativeCreditNote } from "../src/lib/billing/native-credit-notes";
+import { simulateBillingTestInvoice } from "../src/lib/billing/test-sandbox";
 import { generateNativeInvoicePdf } from "../src/lib/billing/native-invoice-pdf";
 import { createEmptyCompanyProfile } from "../src/lib/company-profile/domain";
 import type { ClientRecord } from "../src/lib/clients/domain";
@@ -535,6 +542,76 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
       "PA-2027-000002",
     ]);
     expect(second.nativeInvoiceLedger?.lastOrdinal).toBe(2);
+  });
+
+  it("reprend le format historique validé sans toucher au mode TEST et traverse janvier sans remise à zéro", () => {
+    const a = makeDraft();
+    const b = makeDraft({
+      ...source,
+      quoteId: "55555555-5555-4555-8555-555555555555",
+      chantierId: "66666666-6666-4666-8666-666666666666",
+    });
+    const inputA = { ...prepare(a.id, a.updatedAt), dueOn: "2027-01-30" };
+    const inputB = { ...prepare(b.id, b.updatedAt), dueOn: "2027-01-30" };
+    const cutover = {
+      numbering: {
+        format: FAC_NATIVE_INVOICE_FORMAT,
+        firstCounter: 12266,
+        lastExternalIssuedOn: "2026-12-30",
+      },
+      expectedNumbering: null,
+      expectedFirstNumber: "FAC20261212266",
+      confirmed: true as const,
+    };
+    const p = parseBillingPayload(
+      configureNativeInvoiceNumbering({ ...empty(), drafts: [a, b] }, cutover, "2026-12-31"),
+    );
+    const dec = new Date("2026-12-31T22:59:59Z");
+    const jan = new Date("2026-12-31T23:00:00Z");
+    const test = simulateBillingTestInvoice(p, inputA, company, client, "Nadia", dec);
+    expect(test.nativeInvoiceLedger).toEqual(p.nativeInvoiceLedger);
+    expect(test.testSandbox?.invoiceLedger.invoices[0]?.number).toBe("PA-2026-000001");
+    expect(() =>
+      issueNativeInvoice(p, inputA, company, client, "Nadia", new Date("2026-12-29T10:00:00Z")),
+    ).toThrow("BILLING_NATIVE_DATE_BACKWARDS");
+    const first = issueNativeInvoice(test, inputA, company, client, "Nadia", dec);
+    const second = issueNativeInvoice(first, inputB, company, client, "Nadia", jan);
+    const ledger = second.nativeInvoiceLedger!;
+    expect(ledger.lastOrdinal).toBe(2);
+    expect(ledger.invoices.map((i) => i.number)).toEqual(["FAC20261212266", "FAC20270112267"]);
+    expect(Buffer.from(generateNativeInvoicePdf(ledger.invoices[0])).toString("latin1")).toContain(
+      "FAC20261212266",
+    );
+    expect(() => assertNativeInvoiceSequence(ledger)).not.toThrow();
+    expect(() =>
+      assertNativeInvoiceSequence({
+        ...ledger,
+        numbering: { ...cutover.numbering, firstCounter: 12267 },
+      }),
+    ).toThrow("BILLING_NATIVE_SEQUENCE_CORRUPT");
+    expect(() => configureNativeInvoiceNumbering(second, cutover, "2027-01-01")).toThrow(
+      "BILLING_NATIVE_NUMBERING_LOCKED",
+    );
+    expect(issueNativeInvoice(second, inputA, company, client, "Nadia", jan)).toEqual(second);
+    const withCredit = issueNativeCreditNote(
+      second,
+      {
+        requestId: crypto.randomUUID(),
+        originalInvoiceId: ledger.invoices[0].id,
+        mode: "FULL",
+        reason: "Annulation pour test",
+        amounts: ledger.invoices[0].taxGroups.map(({ ratePercent, baseHtCents }) => ({
+          ratePercent,
+          baseHtCents,
+        })),
+      },
+      "Nadia",
+      jan,
+    );
+    expect(withCredit.nativeCreditNoteLedger?.creditNotes[0]).toMatchObject({
+      number: "AV-2027-000001",
+      originalInvoiceNumber: "FAC20261212266",
+    });
   });
 
   it("bloque brouillon non approuvé, identité vendeur incomplète et antédate", () => {
