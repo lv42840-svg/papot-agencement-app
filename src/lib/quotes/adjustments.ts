@@ -361,9 +361,13 @@ function applyPoseHoursAdjustment(
     // Capture the library-based cost in the saved adjustment. Library changes
     // must not silently change a draft, a signed quote, or its downstream totals.
     const totalCost = assertSafeMoney(Math.round(adjustment.hours * adjustment.hourlyCostCents));
-    const totalSale = adjustment.marginTreatment === "PASS_THROUGH"
-      ? totalCost
-      : applyAdjustmentMargin(totalCost, adjustment.customMarginPercent ?? adjustment.standardMarginPercent ?? 0);
+    const hourlySaleCents = adjustment.marginTreatment === "PASS_THROUGH"
+      ? adjustment.hourlyCostCents
+      : applyAdjustmentMargin(
+        adjustment.hourlyCostCents,
+        adjustment.customMarginPercent ?? adjustment.standardMarginPercent ?? 0,
+      );
+    const totalSale = assertSafeMoney(Math.round(adjustment.hours * hourlySaleCents));
     const weight = (line: MutableLine) => distributedHours.get(line.lineId) ?? 0;
     applyMoneyToLines(eligible, totalSale, totalCost, weight);
     const costDistribution = moneyDistribution(totalCost, eligible, weight);

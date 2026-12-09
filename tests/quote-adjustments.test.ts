@@ -467,6 +467,9 @@ describe("per-adjustment hourly cost and margin", () => {
     expect(make({ ...base, customMarginPercent: 0 }).totalSaleCents).toBe(36_000);
     expect(make({ ...base, marginTreatment: "PASS_THROUGH", customMarginPercent: 100 }).totalSaleCents)
       .toBe(36_000);
+    // Match the rounded rate displayed by the library: 1.03 € + 33% = 1.37 €/h.
+    expect(make({ ...base, hours: 8, hourlyCostCents: 103, standardMarginPercent: 33 }).totalSaleCents)
+      .toBe(28_000 + 8 * 137);
   });
 
   it("applies a hotel custom margin only on that cost and preserves cents across works", () => {
