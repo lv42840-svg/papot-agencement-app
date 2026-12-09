@@ -63,10 +63,12 @@ function adjustmentValueLabel(adjustment: QuotePricingAdjustment): string {
     return `${adjustment.percent.toLocaleString("fr-FR")} %`;
   }
   if (adjustment.kind === "POSE_HOURS") {
-    return `${adjustment.hours.toLocaleString("fr-FR")} h pose / trajet` +
+    return (
+      `${adjustment.hours.toLocaleString("fr-FR")} h pose / trajet` +
       (adjustment.hourlyCostCents === undefined
         ? ""
-        : ` × ${formatMoney(adjustment.hourlyCostCents)}/h au coût`);
+        : ` × ${formatMoney(adjustment.hourlyCostCents)}/h au coût`)
+    );
   }
   const nightsLabel = adjustment.nights > 1 ? "nuits" : "nuit";
   return `${adjustment.nights.toLocaleString("fr-FR")} ${nightsLabel} × ${formatMoney(adjustment.pricePerNightCents)} = ${formatMoney(adjustment.nights * adjustment.pricePerNightCents)}`;
@@ -154,12 +156,14 @@ export function QuotePricingAdjustmentsEditor({
   const [marginTreatment, setMarginTreatment] = useState<"MARGED" | "PASS_THROUGH">("PASS_THROUGH");
   const [applyToOptions, setApplyToOptions] = useState(true);
   const [editingAdjustment, setEditingAdjustment] = useState<Exclude<
-    QuotePricingAdjustment, { kind: "PERCENTAGE" }
+    QuotePricingAdjustment,
+    { kind: "PERCENTAGE" }
   > | null>(null);
   const [customMargin, setCustomMargin] = useState("");
   const [hourlyCost, setHourlyCost] = useState("");
   const [standardPose, setStandardPose] = useState<{
-    costPriceCents: number; marginPercent: number;
+    costPriceCents: number;
+    marginPercent: number;
   } | null>(null);
   const [standardPoseLoading, setStandardPoseLoading] = useState(false);
   const [discountKind, setDiscountKind] = useState<"PERCENTAGE" | "AMOUNT">(
@@ -209,12 +213,16 @@ export function QuotePricingAdjustmentsEditor({
       .then(async (response) => {
         if (!response.ok) return null;
         const data = (await response.json()) as { payload?: LibraryPayload };
-        const rated = data.payload?.components.filter(
-          (component) => component.activity === "POSE" && component.costPriceCents > 0,
-        ) ?? [];
-        return rated.find((component) => component.id === REQUIRED_LABOR_COMPONENT_IDS.POSE) ??
+        const rated =
+          data.payload?.components.filter(
+            (component) => component.activity === "POSE" && component.costPriceCents > 0,
+          ) ?? [];
+        return (
+          rated.find((component) => component.id === REQUIRED_LABOR_COMPONENT_IDS.POSE) ??
           rated.find((component) => component.name.trim().toLowerCase() === "heure pose") ??
-          rated[0] ?? null;
+          rated[0] ??
+          null
+        );
       })
       .then((component) => {
         if (!cancelled) setStandardPose(component);
@@ -225,7 +233,9 @@ export function QuotePricingAdjustmentsEditor({
       .finally(() => {
         if (!cancelled) setStandardPoseLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [editable, kind, quote.id]);
 
   function changeKind(nextKind: "PERCENTAGE" | "POSE_HOURS" | "HOTEL") {
@@ -266,7 +276,11 @@ export function QuotePricingAdjustmentsEditor({
       setHotelPricePerNight(inputNumber(adjustment.pricePerNightCents / 100));
     } else {
       setValue(inputNumber(adjustment.hours));
-      setHourlyCost(inputNumber(adjustment.hourlyCostCents === undefined ? undefined : adjustment.hourlyCostCents / 100));
+      setHourlyCost(
+        inputNumber(
+          adjustment.hourlyCostCents === undefined ? undefined : adjustment.hourlyCostCents / 100,
+        ),
+      );
     }
   }
 
@@ -288,9 +302,10 @@ export function QuotePricingAdjustmentsEditor({
       const id = editingAdjustment?.id ?? globalThis.crypto.randomUUID();
       const active = editingAdjustment?.active ?? true;
       const cleanLabel = label.trim();
-      const customMarginPercent = kind !== "PERCENTAGE" && marginTreatment === "MARGED"
-        ? optionalMargin(customMargin)
-        : undefined;
+      const customMarginPercent =
+        kind !== "PERCENTAGE" && marginTreatment === "MARGED"
+          ? optionalMargin(customMargin)
+          : undefined;
       if (kind === "HOTEL") {
         await saveAdjustment({
           id,
@@ -319,16 +334,24 @@ export function QuotePricingAdjustmentsEditor({
       } else {
         const hourlyCostCents = hourlyCost.trim()
           ? parseMoneyCents(hourlyCost)
-          : editingAdjustment ? undefined : standardPose?.costPriceCents;
-        if (!editingAdjustment && !hourlyCostCents) throw new Error("POSE_ADJUSTMENT_RATE_REQUIRED");
-        const savedStandardMargin = editingAdjustment?.kind === "POSE_HOURS"
-          ? editingAdjustment.standardMarginPercent
-          : undefined;
-        const standardMarginPercent = hourlyCostCents === undefined
-          ? undefined
-          : savedStandardMargin ?? standardPose?.marginPercent;
-        if (hourlyCostCents !== undefined && marginTreatment === "MARGED" &&
-          (customMarginPercent ?? standardMarginPercent) === undefined) {
+          : editingAdjustment
+            ? undefined
+            : standardPose?.costPriceCents;
+        if (!editingAdjustment && !hourlyCostCents)
+          throw new Error("POSE_ADJUSTMENT_RATE_REQUIRED");
+        const savedStandardMargin =
+          editingAdjustment?.kind === "POSE_HOURS"
+            ? editingAdjustment.standardMarginPercent
+            : undefined;
+        const standardMarginPercent =
+          hourlyCostCents === undefined
+            ? undefined
+            : (savedStandardMargin ?? standardPose?.marginPercent);
+        if (
+          hourlyCostCents !== undefined &&
+          marginTreatment === "MARGED" &&
+          (customMarginPercent ?? standardMarginPercent) === undefined
+        ) {
           throw new Error("POSE_ADJUSTMENT_MARGIN_REQUIRED");
         }
         await saveAdjustment({
@@ -539,9 +562,13 @@ export function QuotePricingAdjustmentsEditor({
                 disabled={!editable}
                 inputMode="decimal"
                 aria-label="Coût horaire de pose en euros"
-                placeholder={editingAdjustment
-                  ? "Coût €/h"
-                  : standardPose ? inputNumber(standardPose.costPriceCents / 100) : "Coût €/h"}
+                placeholder={
+                  editingAdjustment
+                    ? "Coût €/h"
+                    : standardPose
+                      ? inputNumber(standardPose.costPriceCents / 100)
+                      : "Coût €/h"
+                }
                 value={hourlyCost}
                 onChange={(event) => setHourlyCost(event.target.value)}
               />
@@ -580,16 +607,30 @@ export function QuotePricingAdjustmentsEditor({
             )}
             <button
               className="primaryButton compact"
-              disabled={!editable || saving || !label.trim() ||
-                (kind === "POSE_HOURS" && standardPoseLoading && !hourlyCost.trim())}
+              disabled={
+                !editable ||
+                saving ||
+                !label.trim() ||
+                (kind === "POSE_HOURS" && standardPoseLoading && !hourlyCost.trim())
+              }
               type="button"
               onClick={() => void addAdjustment()}
             >
-              {editingAdjustment ? "Enregistrer" : <><Plus size={14} /> Ajouter</>}
+              {editingAdjustment ? (
+                "Enregistrer"
+              ) : (
+                <>
+                  <Plus size={14} /> Ajouter
+                </>
+              )}
             </button>
             {editingAdjustment ? (
-              <button type="button" className="secondaryButton compact" disabled={saving}
-                onClick={() => changeKind(kind)}>
+              <button
+                type="button"
+                className="secondaryButton compact"
+                disabled={saving}
+                onClick={() => changeKind(kind)}
+              >
                 Annuler
               </button>
             ) : null}
@@ -602,14 +643,14 @@ export function QuotePricingAdjustmentsEditor({
                   ? `Tarif par défaut (« Heure pose ») : ${formatMoney(standardPose.costPriceCents)}/h au coût, marge standard de ${standardPose.marginPercent.toLocaleString("fr-FR")} %.`
                   : standardPoseLoading
                     ? "Chargement du tarif de pose standard…"
-                    : "Tarif « Heure pose » non renseigné : saisis le coût horaire de cet ajustement."}
-              {" "}Le taux personnalisé s’applique uniquement en mode « Margé ».
+                    : "Tarif « Heure pose » non renseigné : saisis le coût horaire de cet ajustement."}{" "}
+              Le taux personnalisé s’applique uniquement en mode « Margé ».
             </p>
           ) : null}
           {kind === "HOTEL" ? (
             <p className="hint">
-              Le total nuits × prix est réparti au prorata des heures de pose. En mode « Margé »,
-              un taux personnalisé remplace le coefficient de l’« Heure pose » pour cet ajustement.
+              Le total nuits × prix est réparti au prorata des heures de pose. En mode « Margé », un
+              taux personnalisé remplace le coefficient de l’« Heure pose » pour cet ajustement.
             </p>
           ) : null}
 
@@ -633,18 +674,23 @@ export function QuotePricingAdjustmentsEditor({
                     {adjustmentValueLabel(adjustment)}
                     {" · "}
                     {adjustment.marginTreatment === "MARGED" ? "margé" : "sans marge"}
-                    {adjustment.kind !== "PERCENTAGE" && adjustment.marginTreatment === "MARGED" &&
-                      adjustment.customMarginPercent !== undefined
-                        ? ` à ${adjustment.customMarginPercent.toLocaleString("fr-FR")} %`
-                        : ""}
+                    {adjustment.kind !== "PERCENTAGE" &&
+                    adjustment.marginTreatment === "MARGED" &&
+                    adjustment.customMarginPercent !== undefined
+                      ? ` à ${adjustment.customMarginPercent.toLocaleString("fr-FR")} %`
+                      : ""}
                     {adjustment.applyToOptions ? " · options incluses" : ""}
                   </small>
                 </div>
                 <div className="adjustmentActions">
                   {adjustment.kind !== "PERCENTAGE" ? (
-                    <button className="secondaryButton compact" disabled={!editable || saving}
-                      aria-label={`Modifier l’ajustement ${adjustment.label}`} type="button"
-                      onClick={() => editAdjustment(adjustment)}>
+                    <button
+                      className="secondaryButton compact"
+                      disabled={!editable || saving}
+                      aria-label={`Modifier l’ajustement ${adjustment.label}`}
+                      type="button"
+                      onClick={() => editAdjustment(adjustment)}
+                    >
                       Modifier
                     </button>
                   ) : null}

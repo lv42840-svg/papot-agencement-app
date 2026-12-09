@@ -361,12 +361,13 @@ function applyPoseHoursAdjustment(
     // Capture the library-based cost in the saved adjustment. Library changes
     // must not silently change a draft, a signed quote, or its downstream totals.
     const totalCost = assertSafeMoney(Math.round(adjustment.hours * adjustment.hourlyCostCents));
-    const hourlySaleCents = adjustment.marginTreatment === "PASS_THROUGH"
-      ? adjustment.hourlyCostCents
-      : applyAdjustmentMargin(
-        adjustment.hourlyCostCents,
-        adjustment.customMarginPercent ?? adjustment.standardMarginPercent ?? 0,
-      );
+    const hourlySaleCents =
+      adjustment.marginTreatment === "PASS_THROUGH"
+        ? adjustment.hourlyCostCents
+        : applyAdjustmentMargin(
+            adjustment.hourlyCostCents,
+            adjustment.customMarginPercent ?? adjustment.standardMarginPercent ?? 0,
+          );
     const totalSale = assertSafeMoney(Math.round(adjustment.hours * hourlySaleCents));
     const weight = (line: MutableLine) => distributedHours.get(line.lineId) ?? 0;
     applyMoneyToLines(eligible, totalSale, totalCost, weight);
@@ -375,7 +376,10 @@ function applyPoseHoursAdjustment(
       const hours = weight(line);
       line.poseHours = Math.round((line.poseHours + hours) * 1_000_000) / 1_000_000;
       line.explicitPoseHours = Math.round((line.explicitPoseHours + hours) * 1_000_000) / 1_000_000;
-      line.explicitPoseCostCents = addMoney(line.explicitPoseCostCents, costDistribution.get(line.lineId) ?? 0);
+      line.explicitPoseCostCents = addMoney(
+        line.explicitPoseCostCents,
+        costDistribution.get(line.lineId) ?? 0,
+      );
     }
     return;
   }
@@ -394,11 +398,14 @@ function applyPoseHoursAdjustment(
       }
     }
 
-    const saleRate = adjustment.marginTreatment === "PASS_THROUGH"
-      ? costRate
-      : adjustment.customMarginPercent === undefined
-        ? line.poseSaleRateCents
-        : costRate === null ? null : costRate * (1 + adjustment.customMarginPercent / 100);
+    const saleRate =
+      adjustment.marginTreatment === "PASS_THROUGH"
+        ? costRate
+        : adjustment.customMarginPercent === undefined
+          ? line.poseSaleRateCents
+          : costRate === null
+            ? null
+            : costRate * (1 + adjustment.customMarginPercent / 100);
     if (saleRate === null) {
       warnings.push(`QUOTE_POSE_HOURS_COST_MISSING:${adjustment.id}:${line.lineId}`);
       continue;
