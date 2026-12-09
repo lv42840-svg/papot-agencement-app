@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { calculateInvoiceDocumentTotals } from "./document-lines";
 import { allocatedBillingLineId } from "./line-ledger";
+import {
+  assertNativeInvoiceNumberAvailable,
+  nativeInvoiceCounter,
+  nativeInvoiceNumber,
+  nativeInvoiceNumberingSchema,
+  nativeInvoiceParisDate,
+} from "./native-invoice-numbering";
 import type { BillingDraft, BillingPayload } from "./domain";
 import { clientDisplayName, type ClientRecord } from "../clients/domain";
 import type { CompanyProfile } from "../company-profile/domain";
@@ -75,7 +82,10 @@ export const nativeIssuedInvoiceSchema = z.object({
   sourceQuoteId: z.string().uuid(),
   clientId: z.string().uuid(),
   ordinal: z.number().int().positive().safe(),
-  number: z.string().regex(/^PA-\d{4}-\d{6,}$/),
+  number: z
+    .string()
+    .max(64)
+    .regex(/^[A-Z][A-Z0-9_-]*[0-9]$/),
   issuedAt: z.string().datetime({ offset: true }),
   issuedOn: dateSchema,
   serviceOn: dateSchema,
@@ -109,6 +119,7 @@ export const nativeIssuedInvoiceSchema = z.object({
 export type NativeIssuedInvoice = z.infer<typeof nativeIssuedInvoiceSchema>;
 export const nativeInvoiceLedgerSchema = z.object({
   lastOrdinal: z.number().int().nonnegative().safe(),
+  numbering: nativeInvoiceNumberingSchema.optional(),
   invoices: z.array(nativeIssuedInvoiceSchema),
 });
 export type NativeInvoiceLedger = z.infer<typeof nativeInvoiceLedgerSchema>;
@@ -128,10 +139,12 @@ export function assertNativeInvoiceSequence(state: NativeInvoiceLedger): void {
   let previousDate = "";
   state.invoices.forEach((invoice, index) => {
     const ordinal = index + 1;
-    const number = ["PA", invoice.issuedOn.slice(0, 4), String(ordinal).padStart(6, "0")].join("-");
+    const number = nativeInvoiceNumber(ordinal, invoice.issuedOn, state.numbering);
     if (
       invoice.ordinal !== ordinal ||
       invoice.number !== number ||
+      (state.numbering?.lastExternalIssuedOn !== undefined &&
+        invoice.issuedOn < state.numbering.lastExternalIssuedOn) ||
       (previousDate && invoice.issuedAt < previousDate) ||
       requestIds.has(invoice.requestId) ||
       draftIds.has(invoice.draftId) ||
@@ -161,20 +174,6 @@ export const issueNativeInvoiceInputSchema = z.object({
   ]),
 });
 export type IssueNativeInvoiceInput = z.infer<typeof issueNativeInvoiceInputSchema>;
-
-function parisDate(now: Date): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Europe/Paris",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(now)
-      .map((part) => [part.type, part.value]),
-  );
-  return [parts.year, parts.month, parts.day].join("-");
-}
 
 function assertProfiles(profile: CompanyProfile, client: ClientRecord, paymentTerms: string): void {
   if (
@@ -224,7 +223,7 @@ export function issueNativeInvoice(
   }
   if (!Number.isFinite(now.valueOf())) throw new Error("BILLING_NATIVE_DATE_INVALID");
   const issuedAt = now.toISOString();
-  const issuedOn = parisDate(now);
+  const issuedOn = nativeInvoiceParisDate(now);
   const draft: BillingDraft | undefined = payload.drafts.find((d) => d.id === input.draftId);
   if (!draft) throw new Error("BILLING_DRAFT_NOT_FOUND");
   if (draft.status !== "APPROVED") throw new Error("BILLING_NATIVE_APPROVAL_REQUIRED");
@@ -273,13 +272,17 @@ export function issueNativeInvoice(
   }
   const ordinal = state.lastOrdinal + 1;
   if (!Number.isSafeInteger(ordinal)) throw new Error("BILLING_NATIVE_SEQUENCE_EXHAUSTED");
-  const number = ["PA", issuedOn.slice(0, 4), String(ordinal).padStart(6, "0")].join("-");
+  const number = nativeInvoiceNumber(ordinal, issuedOn, state.numbering);
   if (state.invoices.some((item) => item.ordinal === ordinal || item.number === number)) {
     throw new Error("BILLING_NATIVE_SEQUENCE_CONFLICT");
   }
-  if (payload.financialLedger?.invoices.some((item) => item.number === number)) {
-    throw new Error("BILLING_NATIVE_NUMBER_ALREADY_USED");
-  }
+  assertNativeInvoiceNumberAvailable(
+    payload,
+    number,
+    issuedOn,
+    state.numbering,
+    nativeInvoiceCounter(ordinal, state.numbering),
+  );
   const progressByLine = new Map(
     draft.type === "PROGRESS"
       ? draft.lineProgress?.map((entry) => [entry.lineId, entry.percent])
@@ -385,6 +388,7 @@ export function issueNativeInvoice(
   return {
     ...payload,
     nativeInvoiceLedger: {
+      ...state,
       lastOrdinal: ordinal,
       invoices: [...state.invoices, record],
     },
