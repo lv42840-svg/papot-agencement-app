@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateQuoteAdjustedPricing,
   createEmptyQuotePricingConfig,
+  quotePricingConfigSchema,
   type QuotePricingConfig,
 } from "../src/lib/quotes/adjustments";
 import type { QuoteItem, QuoteLine } from "../src/lib/quotes/model";
@@ -434,5 +435,104 @@ describe("quote global adjustments", () => {
     });
 
     expect(payload.quotes[0].pricingConfig).toEqual(createEmptyQuotePricingConfig());
+  });
+});
+
+describe("per-adjustment hourly cost and margin", () => {
+  const hourId = "44444444-4444-4444-8444-444444444444";
+  const hotelId = "55555555-5555-4555-8555-555555555555";
+  const items = [lineWithPose(lineIds.a, 7_000, 1), lineWithPose(lineIds.b, 21_000, 3)];
+
+  it("uses the saved standard cost and margin for travel, with independent overrides", () => {
+    const base = {
+      id: hourId,
+      kind: "POSE_HOURS",
+      label: "Trajet",
+      hours: 2,
+      marginTreatment: "MARGED",
+      applyToOptions: false,
+      active: true,
+      hourlyCostCents: 4_000,
+      standardMarginPercent: 50,
+    } as const;
+
+    const make = (adjustment: QuotePricingConfig["adjustments"][number]) =>
+      calculateQuoteAdjustedPricing(items, {
+        ...createEmptyQuotePricingConfig(),
+        adjustments: [adjustment],
+      });
+
+    const standard = make(base);
+    expect(standard.totalSaleCents).toBe(40_000);
+    expect(standard.totalCostCents).toBe(28_000);
+    expect(standard.totalPoseHours).toBe(6);
+    expect(
+      standard.lines.map((line) => [line.explicitPoseHours, line.explicitPoseCostCents]),
+    ).toEqual([
+      [0.5, 2_000],
+      [1.5, 6_000],
+    ]);
+    expect(make({ ...base, hourlyCostCents: 4_500, customMarginPercent: 20 }).totalSaleCents).toBe(
+      38_800,
+    );
+    expect(make({ ...base, customMarginPercent: 0 }).totalSaleCents).toBe(36_000);
+    expect(
+      make({ ...base, marginTreatment: "PASS_THROUGH", customMarginPercent: 100 }).totalSaleCents,
+    ).toBe(36_000);
+    // Match the rounded rate displayed by the library: 1.03 € + 33% = 1.37 €/h.
+    expect(
+      make({ ...base, hours: 8, hourlyCostCents: 103, standardMarginPercent: 33 }).totalSaleCents,
+    ).toBe(28_000 + 8 * 137);
+  });
+
+  it("applies a hotel custom margin only on that cost and preserves cents across works", () => {
+    const config = quotePricingConfigSchema.parse({
+      adjustments: [
+        {
+          id: hotelId,
+          kind: "HOTEL",
+          label: "Hôtel",
+          active: true,
+          applyToOptions: false,
+          marginTreatment: "MARGED",
+          nights: 1,
+          pricePerNightCents: 10_001,
+          customMarginPercent: 25,
+        },
+      ],
+      options: [],
+    });
+    const parsed = quotePricingConfigSchema.parse(JSON.parse(JSON.stringify(config)));
+    const pricing = calculateQuoteAdjustedPricing(items, parsed);
+    expect(pricing.totalSaleCents).toBe(40_501);
+    expect(pricing.totalCostCents).toBe(30_001);
+    const hotel = parsed.adjustments[0];
+    const passThrough = calculateQuoteAdjustedPricing(items, {
+      ...parsed,
+      adjustments: [{ ...hotel, marginTreatment: "PASS_THROUGH" }],
+    });
+    expect(passThrough.totalSaleCents).toBe(38_001);
+    expect(passThrough.totalCostCents).toBe(30_001);
+  });
+
+  it("retains the original pricing for old hours and supports adding only a custom margin", () => {
+    const adjustment = {
+      id: hourId,
+      kind: "POSE_HOURS",
+      label: "Ancien trajet",
+      active: true,
+      marginTreatment: "MARGED",
+      applyToOptions: false,
+      hours: 2,
+    } as const;
+    const run = (withMargin?: number) =>
+      calculateQuoteAdjustedPricing(items, {
+        ...createEmptyQuotePricingConfig(),
+        adjustments: [{ ...adjustment, customMarginPercent: withMargin }],
+      });
+    expect(run().totalSaleCents).toBe(42_000);
+    expect(run(25).totalSaleCents).toBe(40_500);
+    expect(run().totalCostCents).toBe(30_000);
+    expect(run(25).totalCostCents).toBe(30_000);
   });
 });

@@ -36,9 +36,14 @@ export const quotePercentageAdjustmentSchema = adjustmentBaseSchema.extend({
   percent: z.number().finite().gt(0).lt(100),
 });
 
+export const quoteAdjustmentCustomMarginSchema = z.number().finite().min(0).max(10_000);
+
 export const quotePoseHoursAdjustmentSchema = adjustmentBaseSchema.extend({
   kind: z.literal("POSE_HOURS"),
   hours: z.number().finite().gt(0).max(1_000_000),
+  hourlyCostCents: z.number().int().safe().gt(0).max(100_000_000).optional(),
+  standardMarginPercent: quoteAdjustmentCustomMarginSchema.optional(),
+  customMarginPercent: quoteAdjustmentCustomMarginSchema.optional(),
 });
 
 export const quoteHotelAdjustmentSchema = adjustmentBaseSchema.extend({
@@ -46,6 +51,7 @@ export const quoteHotelAdjustmentSchema = adjustmentBaseSchema.extend({
   applyToOptions: z.literal(false),
   nights: z.number().int().gt(0).max(10_000),
   pricePerNightCents: z.number().int().gt(0).max(100_000_000),
+  customMarginPercent: quoteAdjustmentCustomMarginSchema.optional(),
 });
 
 export const quotePricingAdjustmentSchema = z.discriminatedUnion("kind", [
@@ -128,6 +134,8 @@ export type QuoteAdjustedLine = {
   costCents: number | null;
   basePoseHours: number;
   poseHours: number;
+  explicitPoseHours: number;
+  explicitPoseCostCents: number;
 };
 
 export type QuoteOptionPricingSummary = {
@@ -328,6 +336,10 @@ function scopeSale(lines: MutableLine[]): number {
   return lines.reduce((total, line) => addMoney(total, line.saleCents), 0);
 }
 
+function applyAdjustmentMargin(cost: number, percent: number): number {
+  return assertSafeMoney(Math.round(cost * (1 + percent / 100)));
+}
+
 function applyPoseHoursAdjustment(
   lines: MutableLine[],
   adjustment: QuotePoseHoursAdjustment,
@@ -345,6 +357,33 @@ function applyPoseHoursAdjustment(
   const distributedHours = hoursDistribution(adjustment.hours, eligible);
   let zeroRateDetected = false;
 
+  if (adjustment.hourlyCostCents !== undefined) {
+    // Capture the library-based cost in the saved adjustment. Library changes
+    // must not silently change a draft, a signed quote, or its downstream totals.
+    const totalCost = assertSafeMoney(Math.round(adjustment.hours * adjustment.hourlyCostCents));
+    const hourlySaleCents =
+      adjustment.marginTreatment === "PASS_THROUGH"
+        ? adjustment.hourlyCostCents
+        : applyAdjustmentMargin(
+            adjustment.hourlyCostCents,
+            adjustment.customMarginPercent ?? adjustment.standardMarginPercent ?? 0,
+          );
+    const totalSale = assertSafeMoney(Math.round(adjustment.hours * hourlySaleCents));
+    const weight = (line: MutableLine) => distributedHours.get(line.lineId) ?? 0;
+    applyMoneyToLines(eligible, totalSale, totalCost, weight);
+    const costDistribution = moneyDistribution(totalCost, eligible, weight);
+    for (const line of eligible) {
+      const hours = weight(line);
+      line.poseHours = Math.round((line.poseHours + hours) * 1_000_000) / 1_000_000;
+      line.explicitPoseHours = Math.round((line.explicitPoseHours + hours) * 1_000_000) / 1_000_000;
+      line.explicitPoseCostCents = addMoney(
+        line.explicitPoseCostCents,
+        costDistribution.get(line.lineId) ?? 0,
+      );
+    }
+    return;
+  }
+
   for (const line of eligible) {
     const addedHours = distributedHours.get(line.lineId) ?? 0;
     line.poseHours = Math.round((line.poseHours + addedHours) * 1_000_000) / 1_000_000;
@@ -360,7 +399,13 @@ function applyPoseHoursAdjustment(
     }
 
     const saleRate =
-      adjustment.marginTreatment === "PASS_THROUGH" ? costRate : line.poseSaleRateCents;
+      adjustment.marginTreatment === "PASS_THROUGH"
+        ? costRate
+        : adjustment.customMarginPercent === undefined
+          ? line.poseSaleRateCents
+          : costRate === null
+            ? null
+            : costRate * (1 + adjustment.customMarginPercent / 100);
     if (saleRate === null) {
       warnings.push(`QUOTE_POSE_HOURS_COST_MISSING:${adjustment.id}:${line.lineId}`);
       continue;
@@ -388,6 +433,11 @@ function applyHotelAdjustment(
   }
 
   const hotelCostCents = assertSafeMoney(adjustment.nights * adjustment.pricePerNightCents);
+  if (adjustment.marginTreatment === "MARGED" && adjustment.customMarginPercent !== undefined) {
+    const sale = applyAdjustmentMargin(hotelCostCents, adjustment.customMarginPercent);
+    applyMoneyToLines(eligible, sale, hotelCostCents, (line) => line.poseHours);
+    return;
+  }
   const costDistribution = moneyDistribution(hotelCostCents, eligible, (line) => line.poseHours);
 
   for (const line of eligible) {
@@ -511,6 +561,8 @@ export function calculateQuoteAdjustedPricing(
         costCents: baseCostCents,
         basePoseHours: poseProfile.hours,
         poseHours: poseProfile.hours,
+        explicitPoseHours: 0,
+        explicitPoseCostCents: 0,
         poseCostRateCents: poseProfile.costRateCents,
         poseSaleRateCents: poseProfile.saleRateCents,
       };
