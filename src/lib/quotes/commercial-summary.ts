@@ -121,7 +121,10 @@ export function calculateCommercialQuoteSummary(quote: NativeQuoteRecord): Comme
       laborCostCents += baseLaborCostCents;
     }
 
-    const addedPoseHours = adjustedLine.poseHours - adjustedLine.basePoseHours;
+    laborCostCents += adjustedLine.explicitPoseCostCents;
+    const addedPoseHours = roundHours(
+      adjustedLine.poseHours - adjustedLine.basePoseHours - adjustedLine.explicitPoseHours,
+    );
     if (addedPoseHours > 0) {
       const poseCostRateCents = linePoseCostRateCents(line);
       if (poseCostRateCents === null) {
