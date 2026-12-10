@@ -4,7 +4,11 @@ import Link from "next/link";
 
 export function SettingsSectionNav({
   active,
+  canManageUsers,
+  intercompanyAvailable,
 }: {
+  canManageUsers: boolean;
+  intercompanyAvailable: boolean;
   active:
     | "company"
     | "users"
@@ -20,9 +24,11 @@ export function SettingsSectionNav({
       <Link className={active === "company" ? "isActive" : undefined} href="/settings/company">
         Société
       </Link>
-      <Link className={active === "users" ? "isActive" : undefined} href="/settings/users">
-        Utilisateurs et droits
-      </Link>
+      {canManageUsers && (
+        <Link className={active === "users" ? "isActive" : undefined} href="/settings/users">
+          Utilisateurs et droits
+        </Link>
+      )}
       <Link className={active === "entries" ? "isActive" : undefined} href="/settings/entries">
         Entrées
       </Link>
@@ -38,12 +44,14 @@ export function SettingsSectionNav({
       <Link className={active === "chantiers" ? "isActive" : undefined} href="/settings/chantiers">
         Dossiers chantiers
       </Link>
-      <Link
-        className={active === "intercompany" ? "isActive" : undefined}
-        href="/settings/intercompany"
-      >
-        Entre sociétés
-      </Link>
+      {intercompanyAvailable && (
+        <Link
+          className={active === "intercompany" ? "isActive" : undefined}
+          href="/settings/intercompany"
+        >
+          Entre sociétés
+        </Link>
+      )}
       <style jsx global>{`
         .settingsSectionNav {
           display: flex;

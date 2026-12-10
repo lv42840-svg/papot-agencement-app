@@ -22,7 +22,7 @@ function errorMessage(code?: string): string {
     case "AUTH_REQUIRED":
       return "Ta session a expiré. Reconnecte-toi.";
     case "ADMIN_FORBIDDEN":
-      return "Seul un administrateur peut gérer la connexion Pennylane.";
+      return "La modification des paramètres est nécessaire pour gérer la connexion Pennylane.";
     case "PENNYLANE_ENCRYPTION_KEY_MISSING":
     case "PENNYLANE_ENCRYPTION_KEY_INVALID":
       return "Le chiffrement des clés doit d'abord être configuré sur le serveur PAPOT.";

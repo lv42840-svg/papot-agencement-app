@@ -1,3 +1,4 @@
+import { canManageSettings } from "@/lib/auth/settings-access";
 import { listReadableModules } from "@/lib/auth/permissions";
 import { requireUser } from "@/lib/auth/session";
 import { canViewIntercompany } from "@/lib/intercompany/access";
@@ -44,7 +45,7 @@ export async function DesktopAppShell({ children }: { children: React.ReactNode 
     <div className="desktopAppShellV2">
       <DesktopSidebar
         allowedModules={allowedModules}
-        canManagePermissions={user.canManagePermissions}
+        canManageSettings={await canManageSettings(user)}
         intercompanyVisible={sharedIntercompanyAvailable() && (await canViewIntercompany(user))}
       />
 

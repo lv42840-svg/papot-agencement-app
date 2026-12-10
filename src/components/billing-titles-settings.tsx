@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DEFAULT_BILLING_TITLES, type BillingPayload } from "@/lib/billing/domain";
+import { DEFAULT_BILLING_TITLES } from "@/lib/billing/domain";
 
 export function BillingTitlesSettings() {
   const [titles, setTitles] = useState<string[]>([...DEFAULT_BILLING_TITLES]);
@@ -12,15 +12,14 @@ export function BillingTitlesSettings() {
   useEffect(() => {
     void (async () => {
       try {
-        const response = await fetch("/api/desktop/billing", { cache: "no-store" });
+        const response = await fetch("/api/admin/invoice-titles", { cache: "no-store" });
         const result = (await response.json()) as {
-          payload?: BillingPayload;
-          canWrite?: boolean;
+          invoiceTitles?: string[];
           error?: string;
         };
         if (!response.ok) throw new Error(result.error ?? "Chargement impossible");
-        setTitles(result.payload?.invoiceTitles ?? [...DEFAULT_BILLING_TITLES]);
-        setCanWrite(Boolean(result.canWrite));
+        setTitles(result.invoiceTitles ?? [...DEFAULT_BILLING_TITLES]);
+        setCanWrite(true);
       } catch {
         setMessage("Impossible de charger les intitulés de facturation.");
       }
@@ -41,16 +40,16 @@ export function BillingTitlesSettings() {
     setPending(true);
     setMessage("");
     try {
-      const response = await fetch("/api/desktop/billing", {
+      const response = await fetch("/api/admin/invoice-titles", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "SET_TITLES", invoiceTitles: clean }),
+        body: JSON.stringify({ invoiceTitles: clean }),
       });
       if (!response.ok) throw new Error("Enregistrement refusé");
       setTitles(clean);
       setMessage("Intitulés enregistrés pour les prochains projets de facture.");
     } catch {
-      setMessage("Enregistrement impossible. Vérifie tes droits Facturation.");
+      setMessage("Enregistrement impossible. Vérifie tes droits Paramètres.");
     } finally {
       setPending(false);
     }

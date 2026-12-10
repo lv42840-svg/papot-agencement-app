@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { MAX_HOURLY_RATE_CENTS, parsePositiveHundredths } from "@/lib/intercompany/hourly";
 
-const endpoint = "/api/desktop/intercompany";
+const endpoint = "/api/admin/intercompany-rate";
 const rateLabel = (value: number | null) =>
   value === null ? "" : (value / 100).toFixed(2).replace(".", ",");
 
@@ -20,7 +20,6 @@ export function IntercompanyRateSettings() {
         const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
         const data = await response.json();
-        if (!data.canWrite) throw new Error();
         setRate(rateLabel(data.hourlyRateCents ?? null));
         setReady(true);
       } catch {
@@ -49,7 +48,7 @@ export function IntercompanyRateSettings() {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "SET_HOURLY_RATE", hourlyRateCents }),
+        body: JSON.stringify({ hourlyRateCents }),
         cache: "no-store",
       });
       if (!response.ok) throw new Error();

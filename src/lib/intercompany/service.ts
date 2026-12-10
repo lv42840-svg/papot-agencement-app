@@ -72,6 +72,16 @@ export async function listIntercompany() {
   };
 }
 
+export async function readIntercompanyHourlyRate() {
+  if (isLocalStorageMode()) return readLocalSnapshot(RATE_RESOURCE, parseRate).payload;
+  const pool = await getReadyPool();
+  const result = await pool.query<{ hourly_rate_cents: number | null }>(
+    "SELECT hourly_rate_cents FROM papot_intercompany_state WHERE scope = 'global'",
+  );
+  if (!result.rows[0]) throw new Error("INTERCOMPANY_UNAVAILABLE");
+  return parseRate(result.rows[0].hourly_rate_cents);
+}
+
 export async function setIntercompanyHourlyRate(value: number) {
   const rate = hourlyRateCentsSchema.parse(value);
   if (isLocalStorageMode()) {

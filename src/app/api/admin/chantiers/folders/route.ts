@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
+import { requireSettingsManager } from "@/lib/auth/settings-access";
+import { requireSettingsJsonMutation, settingsFailure } from "@/lib/auth/settings-response";
+import { userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { auditChantierFolders, repairChantierFolder } from "@/lib/chantiers/folder-repair";
 
 export const runtime = "nodejs";
@@ -33,7 +35,7 @@ function statusFor(code: string) {
 
 export async function GET() {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     const chantiers = await auditChantierFolders();
     return noStoreJson({ chantiers });
   } catch (error) {
@@ -44,7 +46,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
+    try {
+      requireSettingsJsonMutation(request);
+    } catch (error) {
+      return settingsFailure(error);
+    }
     const input = inputSchema.parse(await request.json().catch(() => null));
     const result = await repairChantierFolder(input.chantierId);
     return noStoreJson({ result });

@@ -1,3 +1,4 @@
+import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
 import { redirect } from "next/navigation";
 import { DesktopAppShell } from "@/components/desktop-app-shell";
 import { SettingsSectionNav } from "@/components/settings-section-nav";
@@ -12,7 +13,11 @@ export default async function UsersSettingsPage() {
 
   return (
     <DesktopAppShell>
-      <SettingsSectionNav active="users" />
+      <SettingsSectionNav
+        active="users"
+        canManageUsers={user.canManagePermissions}
+        intercompanyAvailable={sharedIntercompanyAvailable()}
+      />
       <UserAdminWorkspace />
     </DesktopAppShell>
   );

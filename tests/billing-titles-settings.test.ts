@@ -32,7 +32,7 @@ describe("paramétrage des intitulés de factures", () => {
     expect(editor).toContain("belongsToBillingSource(item, draft)");
     expect(editor).toContain("Validé en interne");
     const settings = readFileSync("src/components/billing-titles-settings.tsx", "utf8");
-    expect(settings).toContain("SET_TITLES");
+    expect(settings).toContain("/api/admin/invoice-titles");
     expect(settings).toContain("Ajouter un intitulé");
     const api = readFileSync("src/app/api/desktop/billing/route.ts", "utf8");
     expect(api).toContain('z.literal("SET_TITLES")');

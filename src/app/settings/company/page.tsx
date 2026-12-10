@@ -1,3 +1,5 @@
+import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
+import { canManageSettings } from "@/lib/auth/settings-access";
 import { redirect } from "next/navigation";
 import { CompanyProfileWorkspace } from "@/components/company-profile-workspace";
 import { DesktopAppShell } from "@/components/desktop-app-shell";
@@ -8,11 +10,15 @@ export const dynamic = "force-dynamic";
 
 export default async function CompanySettingsPage() {
   const user = await requireUser();
-  if (!user.canManagePermissions) redirect("/desktop-ready");
+  if (!(await canManageSettings(user))) redirect("/desktop-ready");
 
   return (
     <DesktopAppShell>
-      <SettingsSectionNav active="company" />
+      <SettingsSectionNav
+        active="company"
+        canManageUsers={user.canManagePermissions}
+        intercompanyAvailable={sharedIntercompanyAvailable()}
+      />
       <CompanyProfileWorkspace />
     </DesktopAppShell>
   );

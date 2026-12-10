@@ -1,3 +1,4 @@
+import { canManageSettings } from "@/lib/auth/settings-access";
 import { redirect } from "next/navigation";
 import { DesktopAppShell } from "@/components/desktop-app-shell";
 import { IntercompanyRateSettings } from "@/components/intercompany-rate-settings";
@@ -9,10 +10,15 @@ export const dynamic = "force-dynamic";
 
 export default async function IntercompanySettingsPage() {
   const user = await requireUser();
-  if (!user.canManagePermissions || !sharedIntercompanyAvailable()) redirect("/desktop-ready");
+  if (!(await canManageSettings(user)) || !sharedIntercompanyAvailable())
+    redirect("/desktop-ready");
   return (
     <DesktopAppShell>
-      <SettingsSectionNav active="intercompany" />
+      <SettingsSectionNav
+        active="intercompany"
+        canManageUsers={user.canManagePermissions}
+        intercompanyAvailable={sharedIntercompanyAvailable()}
+      />
       <IntercompanyRateSettings />
     </DesktopAppShell>
   );
