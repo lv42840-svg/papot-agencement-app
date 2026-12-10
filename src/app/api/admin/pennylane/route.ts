@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
+import { requireSettingsManager } from "@/lib/auth/settings-access";
+import { userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { probePennylaneAccess } from "@/lib/pennylane/client";
 import {
   getPennylaneConnectionOverview,
@@ -97,7 +98,7 @@ function failure(error: unknown) {
 /** No token, ciphertext, or token fragment in the response. */
 export async function GET() {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     return json({ connection: await getPennylaneConnectionOverview() });
   } catch (error) {
     return failure(error);
@@ -107,7 +108,7 @@ export async function GET() {
 /** Token saving, reading scopes and disconnecting require admin + same-origin POST. */
 export async function POST(request: Request) {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     if (!sameOrigin(request)) return json({ error: "PENNYLANE_ORIGIN_FORBIDDEN" }, 403);
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
       return json({ error: "PENNYLANE_REQUEST_INVALID" }, 400);

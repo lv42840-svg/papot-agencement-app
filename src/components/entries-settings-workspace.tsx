@@ -2,11 +2,10 @@
 
 import { ChevronDown, ChevronUp, Plus, Save } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import type { EntriesPayload, EntriesTag } from "@/lib/entries/domain";
+import type { EntriesTag } from "@/lib/entries/domain";
 
 type EntriesSettingsSnapshot = {
-  payload: EntriesPayload;
-  capabilities: { canManageTags: boolean };
+  tags: EntriesTag[];
 };
 
 const errorMessages: Record<string, string> = {
@@ -26,7 +25,7 @@ export function EntriesSettingsWorkspace() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const response = await fetch("/api/desktop/entries", { cache: "no-store" });
+      const response = await fetch("/api/admin/entry-tags", { cache: "no-store" });
       const body = (await response.json()) as EntriesSettingsSnapshot & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "ENTRIES_SETTINGS_LOAD_FAILED");
       setSnapshot(body);
@@ -41,8 +40,8 @@ export function EntriesSettingsWorkspace() {
   }, [load]);
 
   const tags = useMemo(
-    () => [...(snapshot?.payload.tags ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
-    [snapshot?.payload.tags],
+    () => [...(snapshot?.tags ?? [])].sort((a, b) => a.sortOrder - b.sortOrder),
+    [snapshot?.tags],
   );
 
   async function mutate(body: Record<string, unknown>, successMessage?: string) {
@@ -50,7 +49,7 @@ export function EntriesSettingsWorkspace() {
     setError(null);
     setNotice(null);
     try {
-      const response = await fetch("/api/desktop/entries", {
+      const response = await fetch("/api/admin/entry-tags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -17,7 +17,6 @@ export type DesktopNavigationItem = {
   icon: DesktopNavigationIcon;
   href?: string;
   moduleKey?: string;
-  adminOnly?: boolean;
 };
 
 export const desktopNavigation: DesktopNavigationItem[] = [
@@ -45,6 +44,5 @@ export const desktopNavigation: DesktopNavigationItem[] = [
     icon: "settings",
     href: "/settings/company",
     moduleKey: "settings",
-    adminOnly: true,
   },
 ];

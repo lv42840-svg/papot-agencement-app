@@ -1,5 +1,6 @@
 import { ZodError } from "zod";
-import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
+import { requireSettingsManager } from "@/lib/auth/settings-access";
+import { userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { createBillingRepository } from "@/lib/billing/repository";
 import {
   configureNativeInvoiceNumbering,
@@ -51,7 +52,7 @@ function sameOrigin(request: Request): boolean {
 
 export async function GET() {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     return json(nativeInvoiceNumberingSnapshot(await createBillingRepository().load()));
   } catch (error) {
     return failure(error);
@@ -60,7 +61,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     if (!sameOrigin(request)) return json({ error: "BILLING_NATIVE_NUMBERING_FORBIDDEN" }, 403);
     const input = updateNativeInvoiceNumberingSchema.parse(await request.json().catch(() => null));
     let now = new Date();

@@ -43,8 +43,8 @@ autorisés des deux applis voient ou modifient le registre depuis leur session.
 
 ## Heures réalisées
 
-Un administrateur règle le taux partagé dans **Agencement → Paramètres → Entre
-sociétés**. Le taux est vide à l’installation : aucun tarif n’est appliqué par
+Un administrateur ou un compte doté de **Paramètres – Modification** règle
+le taux partagé dans **Agencement → Paramètres → Entre sociétés**. Le taux est vide à l’installation : aucun tarif n’est appliqué par
 défaut. Dans les deux apps, le type **Heures réalisées** demande la société qui
 a fait les heures, un nombre d’heures décimal, un motif et les rattachements
 habituels. Le serveur calcule le montant au centime et conserve sur chaque ligne
@@ -62,5 +62,6 @@ métadonnées d’heures. Rien n’est envoyé à Pennylane ni à la paie.
 
 Dans Agencement, le droit individuel **Saisir et gérer les lignes Entre
 sociétés** donne accès au tableau et à ses actions sans donner le rôle
-administrateur. Il ne permet pas de modifier le taux. Le droit d’affichage seul
-reste en lecture seule.
+administrateur. À lui seul, il ne permet pas de modifier le taux. Le droit
+d’affichage seul reste en lecture seule. Inversement, le droit de régler le taux
+n’accorde pas l’accès au tableau ni à la gestion des utilisateurs.

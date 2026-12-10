@@ -1,3 +1,5 @@
+import { sharedIntercompanyAvailable } from "@/lib/intercompany/availability";
+import { canManageSettings } from "@/lib/auth/settings-access";
 import { redirect } from "next/navigation";
 import { DesktopAppShell } from "@/components/desktop-app-shell";
 import { PennylaneSettingsWorkspace } from "@/components/pennylane-settings-workspace";
@@ -8,11 +10,15 @@ export const dynamic = "force-dynamic";
 
 export default async function PennylaneSettingsPage() {
   const user = await requireUser();
-  if (!user.canManagePermissions) redirect("/desktop-ready");
+  if (!(await canManageSettings(user))) redirect("/desktop-ready");
 
   return (
     <DesktopAppShell>
-      <SettingsSectionNav active="pennylane" />
+      <SettingsSectionNav
+        active="pennylane"
+        canManageUsers={user.canManagePermissions}
+        intercompanyAvailable={sharedIntercompanyAvailable()}
+      />
       <PennylaneSettingsWorkspace />
     </DesktopAppShell>
   );

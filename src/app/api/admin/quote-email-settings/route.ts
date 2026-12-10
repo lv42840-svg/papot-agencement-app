@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermissionAdministrator, userAdminErrorStatus } from "@/lib/auth/user-admin";
+import { requireSettingsManager } from "@/lib/auth/settings-access";
+import { requireSettingsJsonMutation, settingsFailure } from "@/lib/auth/settings-response";
+import { userAdminErrorStatus } from "@/lib/auth/user-admin";
 import { createQuoteEmailSettingsRepository } from "@/lib/quote-email-settings/create-repository";
 import { quoteEmailSettingsSchema } from "@/lib/quote-email-settings/domain";
 
@@ -15,7 +17,7 @@ function noStoreJson(body: unknown, init?: ResponseInit) {
 
 export async function GET() {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
     const settings = await createQuoteEmailSettingsRepository().load();
     return noStoreJson({ settings });
   } catch (error) {
@@ -26,7 +28,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requirePermissionAdministrator();
+    await requireSettingsManager();
+    try {
+      requireSettingsJsonMutation(request);
+    } catch (error) {
+      return settingsFailure(error);
+    }
     const settings = quoteEmailSettingsSchema.parse(await request.json().catch(() => null));
     const saved = await createQuoteEmailSettingsRepository().replace(settings);
     return noStoreJson({ settings: saved });

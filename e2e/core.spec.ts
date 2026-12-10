@@ -27,7 +27,10 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     await expect(page.locator("body")).not.toContainText("Une erreur est survenue");
   }
   const post = async (path: string, data: unknown) => {
-    const response = await page.request.post(path, { data });
+    const response = await page.request.post(path, {
+      data,
+      headers: { origin: new URL(page.url()).origin },
+    });
     const body = await response.json();
     expect(response.ok(), JSON.stringify(body)).toBeTruthy();
     return body;

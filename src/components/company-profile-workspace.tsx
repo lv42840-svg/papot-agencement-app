@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import type { CompanyProfile } from "@/lib/company-profile/domain";
-import { SettingsSectionNav } from "./settings-section-nav";
 
 type ApiResponse = {
   profile?: CompanyProfile;
@@ -65,7 +64,6 @@ export function CompanyProfileWorkspace() {
 
   return (
     <section className="companyProfilePage">
-      <SettingsSectionNav active="company" />
       <div className="dashboardHeading">
         <div>
           <h1>Fiche société</h1>

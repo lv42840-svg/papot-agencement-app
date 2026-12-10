@@ -11,8 +11,8 @@ import {
 } from "../src/lib/billing/native-invoice-numbering";
 
 const mocks = vi.hoisted(() => ({ authorize: vi.fn(), load: vi.fn(), mutate: vi.fn() }));
+vi.mock("../src/lib/auth/settings-access", () => ({ requireSettingsManager: mocks.authorize }));
 vi.mock("../src/lib/auth/user-admin", () => ({
-  requirePermissionAdministrator: mocks.authorize,
   userAdminErrorStatus: (code: string) => (code === "AUTH_REQUIRED" ? 401 : 403),
 }));
 vi.mock("../src/lib/billing/repository", () => ({ createBillingRepository: () => mocks }));
@@ -93,7 +93,7 @@ describe("réglage de reprise historique", () => {
   });
 });
 
-describe("API administrateur de numérotation", () => {
+describe("API de réglage de la numérotation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.authorize.mockResolvedValue({ canManagePermissions: true });
