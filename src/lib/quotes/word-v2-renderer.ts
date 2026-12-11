@@ -311,6 +311,9 @@ function findOpeningTagStart(xml: string, tagName: string, beforeIndex: number):
 const QUOTE_TABLE_WIDTHS = [850, 4933, 1134, 1417, 1077, 1587] as const;
 const QUOTE_TABLE_TOTAL_WIDTH = QUOTE_TABLE_WIDTHS.reduce((sum, width) => sum + width, 0);
 const FINANCIAL_TABLE_WIDTHS = [6314, 4572] as const;
+const QUOTE_BODY_FONT_SIZE_PX = 13;
+const SEPARATE_TABLES =
+  '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="40" w:lineRule="exact"/></w:pPr></w:p>';
 const FINANCIAL_TOTALS_WIDTHS = [2900, 1672] as const;
 
 function paragraphVisibleText(paragraph: string): string {
@@ -438,7 +441,7 @@ function containingTableWithTexts(
 
 function replaceFinancialTable(documentXml: string): string {
   const range = containingTableWithTexts(documentXml, "{{total_ht}}", ["Pour le client"]);
-  return `${documentXml.slice(0, range.start)}${splitFinancialSignature(range.table)}${documentXml.slice(range.end)}`;
+  return `${documentXml.slice(0, range.start)}${SEPARATE_TABLES}${keepFinancialBlockTogether(range.table)}${documentXml.slice(range.end)}`;
 }
 
 function setCellWidth(cell: string, width: number): string {
@@ -514,7 +517,7 @@ function normalizeFinancialTotalsContent(content: string): string {
   return `${content.slice(0, range.start)}${normalized}${content.slice(range.end)}`;
 }
 
-function splitFinancialSignature(table: string): string {
+function keepFinancialBlockTogether(table: string): string {
   const rowRange = directTagRanges(table, "w:tr").find((range) =>
     table.slice(range.start, range.end).includes("{{total_ht}}"),
   );
@@ -554,22 +557,63 @@ function splitFinancialSignature(table: string): string {
 
   const leftCell = setCellWidth(cells[0]!, FINANCIAL_TABLE_WIDTHS[0]);
   const rightCell = setCellWidth(
-    `<w:tc>${rightTcPr}${beforeSignature}</w:tc>`,
-    FINANCIAL_TABLE_WIDTHS[1],
+    `<w:tc>${rightTcPr}${beforeSignature}${signatureContent}</w:tc>`,
+    signatureWidth,
   );
-  const rowProperties = row.match(/<w:trPr>[\s\S]*?<\/w:trPr>/)?.[0] ?? "";
+  const rowProperties = (row.match(/<w:trPr>[\s\S]*?<\/w:trPr>/)?.[0] ?? "<w:trPr></w:trPr>")
+    .replace(/<w:cantSplit\b[^>]*\/>/g, "")
+    .replace("<w:trPr>", "<w:trPr><w:cantSplit/>");
   const financialRow = `<w:tr>${rowProperties}${leftCell}${rightCell}</w:tr>`;
-  const signatureRow =
-    `<w:tr><w:tc><w:tcPr><w:tcW w:w="${FINANCIAL_TABLE_WIDTHS[0]}" w:type="dxa"/></w:tcPr><w:p/></w:tc>` +
-    `<w:tc><w:tcPr><w:tcW w:w="${signatureWidth}" w:type="dxa"/></w:tcPr>${signatureContent}</w:tc></w:tr>`;
+  return normalizeTableProperties(
+    `${table.slice(0, rowRange.start)}${financialRow}${table.slice(rowRange.end)}`,
+    FINANCIAL_TABLE_WIDTHS,
+    { removeRepeatingHeader: true },
+  );
+}
 
-  let next = `${table.slice(0, rowRange.start)}${financialRow}${signatureRow}${table.slice(rowRange.end)}`;
-  next = normalizeTableProperties(next, FINANCIAL_TABLE_WIDTHS);
-  return next;
+function moveClientAddressUp(documentXml: string): string {
+  const header = containingTableWithTexts(documentXml, "{{travaux_fin_limite}}", [
+    "{{societe_nom}}",
+  ]);
+  const address = containingTableWithTexts(documentXml, "{{client_raison_sociale}}", [
+    "{{client_adresse_ligne1}}",
+  ]);
+  if (address.start < header.end) return documentXml;
+  const headerRow = directTagRanges(header.table, "w:tr")[0];
+  const addressRow = directTagRanges(address.table, "w:tr")[0];
+  if (!headerRow || !addressRow) return documentXml;
+  const rawHeaderRow = header.table.slice(headerRow.start, headerRow.end);
+  const rawAddressRow = address.table.slice(addressRow.start, addressRow.end);
+  const headerRight = directTagRanges(rawHeaderRow, "w:tc")[1];
+  const addressCells = directTagRanges(rawAddressRow, "w:tc");
+  if (!headerRight || addressCells.length !== 2) return documentXml;
+  const addressRight = addressCells[1]!;
+  const width = 5220;
+  const innerAddressRow =
+    rawAddressRow.slice(0, addressCells[0]!.start) +
+    setCellWidth(rawAddressRow.slice(addressRight.start, addressRight.end), width) +
+    rawAddressRow.slice(addressRight.end);
+  const innerAddress = normalizeTableProperties(
+    address.table.slice(0, addressRow.start) +
+      innerAddressRow +
+      address.table.slice(addressRow.end),
+    [width],
+  ).replace('<w:jc w:val="center"/>', '<w:jc w:val="left"/>');
+  const spacer =
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="430" w:lineRule="exact"/></w:pPr></w:p>';
+  const beforeRightCellClose = headerRow.start + headerRight.end - "</w:tc>".length;
+  return (
+    documentXml.slice(0, header.start + beforeRightCellClose) +
+    spacer +
+    innerAddress +
+    SEPARATE_TABLES +
+    documentXml.slice(header.start + beforeRightCellClose, address.start) +
+    documentXml.slice(address.end)
+  );
 }
 
 export function replaceQuoteWordV2Layout(documentXml: string): string {
-  let next = documentXml.replace(WORD_PARAGRAPH_PATTERN, (paragraph) =>
+  let next = moveClientAddressUp(documentXml).replace(WORD_PARAGRAPH_PATTERN, (paragraph) =>
     paragraphVisibleText(paragraph) === "OPTIONS NON COMPRISES DANS LE TOTAL PRINCIPAL"
       ? ""
       : paragraph,
@@ -587,10 +631,71 @@ export function replaceQuoteWordV2Layout(documentXml: string): string {
     .replaceAll('w:val="1937B4"', 'w:val="3765B2"');
 }
 
+function centerQuoteFooter(xml: string): string {
+  const match = xml.indexOf("{{societe_nom}}");
+  if (match < 0 || !xml.includes("{{devis_numero}}")) return xml;
+  const table = containingTableWithTexts(xml, "{{societe_nom}}", ["{{devis_numero}}"]);
+  const row = directTagRanges(table.table, "w:tr")[0];
+  if (!row) return xml;
+  const rawRow = table.table.slice(row.start, row.end);
+  const cells = directTagRanges(rawRow, "w:tc");
+  if (cells.length !== 2) return xml;
+  const [company, page] = cells.map((cell) => rawRow.slice(cell.start, cell.end));
+  const edge = 1600;
+  const center = 10998 - 2 * edge;
+  const spacer = `<w:tc><w:tcPr><w:tcW w:w="${edge}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+  const replacement =
+    rawRow.slice(0, cells[0]!.start) +
+    spacer +
+    setCellWidth(company!, center) +
+    setCellWidth(page!, edge) +
+    rawRow.slice(cells[1]!.end);
+  const footer = normalizeTableProperties(
+    table.table.slice(0, row.start) + replacement + table.table.slice(row.end),
+    [edge, center, edge],
+  )
+    .replace(/<w:tblInd\b[^>]*\/>/g, "")
+    .replace(/<w:jc\b[^>]*\/>/, (tag, index: number, content: string) =>
+      index < content.indexOf("</w:tblPr>") ? '<w:jc w:val="center"/>' : tag,
+    );
+  return xml.slice(0, table.start) + footer + xml.slice(table.end);
+}
+
 export function renderQuoteWordV2Layout(template: Uint8Array): Uint8Array {
-  return renderDocumentXml(
+  const layout = renderDocumentXml(
     template,
     replaceQuoteWordV2Layout,
+    "QUOTE_WORD_V2_DOCUMENT_XML_MISSING",
+  );
+  return writeZipArchive(
+    readZipArchive(layout).map((entry) => {
+      if (!/^word\/footer\d+\.xml$/.test(entry.name)) return entry;
+      const xml = Buffer.from(entry.data).toString("utf8");
+      return cloneZipEntryWithData(entry, Buffer.from(centerQuoteFooter(xml), "utf8"));
+    }),
+  );
+}
+
+export function renderQuoteWordV2Deposit(template: Uint8Array, totalTtcCents: number): Uint8Array {
+  const deposit = Math.round((totalTtcCents * 3) / 10);
+  return renderDocumentXml(
+    template,
+    (xml) => {
+      const range = containingTableWithTexts(xml, "{{conditions_paiement}}", ["Pour le client"]);
+      const block = range.table.replace(WORD_PARAGRAPH_PATTERN, (paragraph) =>
+        paragraph.includes("{{conditions_paiement}}")
+          ? plainParagraphXml(`Acompte de 30 % à la signature : ${formatMoneyCents(deposit)} TTC`, {
+              fontSizePx: 11,
+            }) +
+            plainParagraphXml(
+              `Reste à facturer : ${formatMoneyCents(totalTtcCents - deposit)} TTC`,
+              { fontSizePx: 11 },
+            ) +
+            paragraph
+          : paragraph,
+      );
+      return xml.slice(0, range.start) + block + xml.slice(range.end);
+    },
     "QUOTE_WORD_V2_DOCUMENT_XML_MISSING",
   );
 }
@@ -631,20 +736,21 @@ function bodyRowXml(
   if (cells.some((cell) => !cell)) throw new Error("QUOTE_WORD_V2_BODY_TEMPLATE_CELL_MISSING");
 
   const isHeading = item.kind === "SECTION" || item.kind === "SUBSECTION";
-  const headingFontSize = item.kind === "SECTION" ? 16 : 13;
+  const headingFontSize = item.kind === "SECTION" ? 15 : 14;
+  const rowFontSize = isHeading ? headingFontSize : QUOTE_BODY_FONT_SIZE_PX;
   const headingFill =
     item.kind === "SECTION" ? "E9E2F7" : item.kind === "SUBSECTION" ? "F5F1FB" : undefined;
   const cellOptions: CellRenderOptions = { ...options, fill: headingFill };
   const numberParagraph = plainParagraphXml(item.number, {
     align: "left",
     bold: isHeading,
-    fontSizePx: isHeading ? headingFontSize : undefined,
+    fontSizePx: rowFontSize,
     keepNext: isHeading,
   });
   const descriptionParagraph = paragraphXml(
     itemWordRuns(item, {
       bold: isHeading,
-      fontSizePx: isHeading ? headingFontSize : undefined,
+      fontSizePx: rowFontSize,
       keepNext: isHeading,
     }),
     { keepNext: isHeading },
@@ -663,21 +769,30 @@ function bodyRowXml(
     makeCell(
       cells[2],
       item.kind === "LINE"
-        ? plainParagraphXml(formatQuantity(item.quantity ?? 0), { align: "right" })
+        ? plainParagraphXml(formatQuantity(item.quantity ?? 0), {
+            align: "right",
+            fontSizePx: rowFontSize,
+          })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[2] },
     ),
     makeCell(
       cells[3],
       item.kind === "LINE" && item.unitPriceHt !== null
-        ? plainParagraphXml(formatMoneyEuros(item.unitPriceHt), { align: "right" })
+        ? plainParagraphXml(formatMoneyEuros(item.unitPriceHt), {
+            align: "right",
+            fontSizePx: rowFontSize,
+          })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[3] },
     ),
     makeCell(
       cells[4],
       item.kind === "LINE" && item.vatRatePercent !== null
-        ? plainParagraphXml(formatVat(item.vatRatePercent), { align: "center" })
+        ? plainParagraphXml(formatVat(item.vatRatePercent), {
+            align: "center",
+            fontSizePx: rowFontSize,
+          })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[4] },
     ),
@@ -687,6 +802,7 @@ function bodyRowXml(
         ? plainParagraphXml(formatMoneyCents(item.totalHtCents), {
             align: "right",
             bold: isHeading,
+            fontSizePx: rowFontSize,
           })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[5] },

@@ -14,6 +14,7 @@ import { renderQuoteWordV2Photos, type QuoteWordV2PhotoLoader } from "./word-v2-
 import {
   renderQuoteWordV2Body,
   renderQuoteWordV2CustomerDiscount,
+  renderQuoteWordV2Deposit,
   renderQuoteWordV2Layout,
   renderQuoteWordV2Options,
   renderQuoteWordV2PaymentTerms,
@@ -133,6 +134,7 @@ function renderQuoteWordV2Core(
   let rendered = renderQuoteWordV2Layout(template);
   rendered = renderQuoteWordV2PaymentTerms(rendered, document);
   rendered = renderQuoteWordV2CustomerDiscount(rendered, document);
+  rendered = renderQuoteWordV2Deposit(rendered, document.totals.totalTtcCents);
   rendered = renderQuoteWordV2Scalars(rendered, buildQuoteWordV2ScalarData(document));
   rendered = renderQuoteWordV2Body(rendered, document);
   rendered = renderQuoteWordV2Options(rendered, document);

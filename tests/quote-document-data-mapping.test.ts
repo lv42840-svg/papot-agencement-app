@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { clientRecordSchema, type ClientsPayload } from "../src/lib/clients/domain";
 import { commercialCaseSchema, type CommercialPayload } from "../src/lib/commercial/domain";
@@ -8,6 +10,7 @@ import {
   type QuoteDocumentDataPayloads,
 } from "../src/lib/quotes/document-data-mapping";
 import { buildQuoteWordV2ScalarData } from "../src/lib/quotes/document-data";
+import { renderCustomerQuotePdf } from "../src/lib/quotes/render-document-pdf";
 import { resolveQuoteRecipient } from "../src/lib/quotes/recipient";
 import { duplicateQuote } from "../src/lib/quotes/lifecycle";
 import { parseNativeQuotesPayload } from "../src/lib/quotes/store";
@@ -330,3 +333,58 @@ describe("quote document data mapping", () => {
     expect(sources.companyProfile.load).toHaveBeenCalledTimes(1);
   });
 });
+
+it.skipIf(process.env.PAPOT_RUN_PDF_INTEGRATION !== "1")(
+  "alimente le PDF client depuis le devis, l’affaire et la fiche société",
+  async () => {
+    const payloads = makePayloads();
+    payloads.companyProfile = {
+      ...payloads.companyProfile,
+      vatNumber: "FR00123456789",
+      bankName: "BANQUE EXEMPLE",
+      bankAccountHolder: "COMPTE TEST PAPOT",
+      iban: "IBAN TEST 123",
+      bic: "BIC TEST 456",
+    };
+    const generated = await renderCustomerQuotePdf(
+      quoteId,
+      "D-2026-0042",
+      payloads,
+      readFileSync(new URL("../docs/templates/PAPOT_Template_Devis_V2.docx", import.meta.url)),
+      async () => {
+        throw new Error("Unexpected photo in quote fixture");
+      },
+    );
+    const pdfText = execFileSync("pdftotext", ["-layout", "-", "-"], {
+      input: generated.pdf,
+      encoding: "utf8",
+    });
+    const paymentPage = pdfText
+      .split("\f")
+      .find((page) => page.includes("Acompte de 30 % à la signature"));
+    expect(paymentPage).toBeDefined();
+    for (const token of [
+      "45 jours fin de mois",
+      "BANQUE EXEMPLE",
+      "COMPTE TEST PAPOT",
+      "IBAN TEST 123",
+      "BIC TEST 456",
+      "Reste à facturer",
+      "NET À PAYER",
+      "Pour le client",
+    ]) {
+      expect(paymentPage).toContain(token);
+    }
+    for (const token of [
+      "D-2026-0042",
+      "FR00123456789",
+      "CLIENT TEST",
+      "10 rue du Client",
+      "Accueil siège social",
+      "Agencement accueil",
+    ]) {
+      expect(pdfText).toContain(token);
+    }
+  },
+  120_000,
+);
