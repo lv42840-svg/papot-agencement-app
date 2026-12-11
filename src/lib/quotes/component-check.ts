@@ -86,10 +86,7 @@ type MutableComponentRow = QuoteComponentCheckRow & {
   ouvrageIds: Set<string>;
 };
 
-type QuantityBucket =
-  | "plannedQuantity"
-  | "pendingOptionQuantity"
-  | "rejectedOptionQuantity";
+type QuantityBucket = "plannedQuantity" | "pendingOptionQuantity" | "rejectedOptionQuantity";
 
 function roundQuantity(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
@@ -99,18 +96,12 @@ function normalizeKeyPart(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("fr-FR");
 }
 
-function componentActivity(
-  component: QuoteOuvrageComponent,
-): ProductionActivity | null {
-  return (
-    component.activity ?? component.librarySource?.component.activity ?? null
-  );
+function componentActivity(component: QuoteOuvrageComponent): ProductionActivity | null {
+  return component.activity ?? component.librarySource?.component.activity ?? null;
 }
 
 function componentKey(component: QuoteOuvrageComponent): string {
-  const unit = normalizeKeyPart(
-    component.unit || component.librarySource?.component.unit || "u",
-  );
+  const unit = normalizeKeyPart(component.unit || component.librarySource?.component.unit || "u");
   const activity = componentActivity(component) ?? "NONE";
   const libraryId = component.librarySource?.component.sourceComponentId;
   if (libraryId) return `library:${libraryId}:${unit}:${activity}`;
@@ -157,12 +148,8 @@ export function calculateQuoteComponentCheck(
   const rowsByKey = new Map<string, MutableComponentRow>();
   const numbers = buildQuoteItemNumbers(items);
   const adjustedPricing = calculateQuoteAdjustedPricing(items, pricingConfig);
-  const adjustedByLine = new Map(
-    adjustedPricing.lines.map((line) => [line.lineId, line]),
-  );
-  const optionById = new Map(
-    pricingConfig.options.map((option) => [option.id, option]),
-  );
+  const adjustedByLine = new Map(adjustedPricing.lines.map((line) => [line.lineId, line]));
+  const optionById = new Map(pricingConfig.options.map((option) => [option.id, option]));
   const details: QuoteDisbursementLine[] = [];
   let pendingLineCount = 0;
   let rejectedLineCount = 0;
@@ -201,8 +188,7 @@ export function calculateQuoteComponentCheck(
           ? null
           : Math.round(runningUnitCostCents * item.quantity) - priorCostCents;
       const name = componentName(component);
-      const unit =
-        component.unit || component.librarySource?.component.unit || "u";
+      const unit = component.unit || component.librarySource?.component.unit || "u";
       const activity = componentActivity(component);
       lineComponents.push({
         id: component.id,
@@ -230,18 +216,14 @@ export function calculateQuoteComponentCheck(
       };
 
       if (quantityBucket === "plannedQuantity" && quantity > 0) {
-        if (current.plannedQuantity === 0)
-          current.plannedUnitCostCents = unitCostCents;
-        else if (current.plannedUnitCostCents !== unitCostCents)
-          current.variableUnitCost = true;
+        if (current.plannedQuantity === 0) current.plannedUnitCostCents = unitCostCents;
+        else if (current.plannedUnitCostCents !== unitCostCents) current.variableUnitCost = true;
         current.plannedCostCents =
           current.plannedCostCents !== null && totalCostCents !== null
             ? current.plannedCostCents + totalCostCents
             : null;
       }
-      current[quantityBucket] = roundQuantity(
-        current[quantityBucket] + quantity,
-      );
+      current[quantityBucket] = roundQuantity(current[quantityBucket] + quantity);
       current.ouvrageIds.add(item.id);
       rowsByKey.set(key, current);
 
@@ -259,15 +241,10 @@ export function calculateQuoteComponentCheck(
 
     if (status === "PENDING" || status === "REJECTED") continue;
     const parent = item.parentId ? itemsById.get(item.parentId) : undefined;
-    const section =
-      parent?.kind === "SUBSECTION"
-        ? itemsById.get(parent.parentId)
-        : undefined;
+    const section = parent?.kind === "SUBSECTION" ? itemsById.get(parent.parentId) : undefined;
     const parentLabel = [section, parent]
       .flatMap((node) =>
-        node?.kind === "SECTION" || node?.kind === "SUBSECTION"
-          ? [node.title]
-          : [],
+        node?.kind === "SECTION" || node?.kind === "SUBSECTION" ? [node.title] : [],
       )
       .join(" / ");
     details.push({
@@ -279,13 +256,9 @@ export function calculateQuoteComponentCheck(
       unit: item.unit,
       quantity: item.quantity,
       retainedOptionLabel:
-        status === "RETAINED"
-          ? (optionById.get(adjusted.optionId ?? "")?.label ?? null)
-          : null,
+        status === "RETAINED" ? (optionById.get(adjusted.optionId ?? "")?.label ?? null) : null,
       hours: finalizeHours(lineHours),
-      poseAdjustmentHours: roundQuantity(
-        adjusted.poseHours - adjusted.basePoseHours,
-      ),
+      poseAdjustmentHours: roundQuantity(adjusted.poseHours - adjusted.basePoseHours),
       baseCostCents: adjusted.baseCostCents,
       adjustmentCostCents:
         adjusted.baseCostCents === null || adjusted.costCents === null
@@ -295,29 +268,18 @@ export function calculateQuoteComponentCheck(
     });
   }
 
-  const adjustmentsById = new Map(
-    pricingConfig.adjustments.map((entry) => [entry.id, entry]),
-  );
+  const adjustmentsById = new Map(pricingConfig.adjustments.map((entry) => [entry.id, entry]));
   const unallocated = adjustedPricing.warnings.flatMap((warning) => {
     const [reason, id, scope] = warning.split(":");
-    if (
-      reason !== "QUOTE_POSE_HOURS_NO_BASE" &&
-      reason !== "QUOTE_HOTEL_NO_POSE_HOURS"
-    )
-      return [];
+    if (reason !== "QUOTE_POSE_HOURS_NO_BASE" && reason !== "QUOTE_HOTEL_NO_POSE_HOURS") return [];
     const adjustment = adjustmentsById.get(id ?? "");
     const option = optionById.get(scope ?? "");
-    if (
-      !adjustment ||
-      !adjustment.active ||
-      (scope !== "MAIN" && option?.status !== "RETAINED")
-    )
+    if (!adjustment || !adjustment.active || (scope !== "MAIN" && option?.status !== "RETAINED"))
       return [];
     const knownCostCents =
       adjustment.kind === "HOTEL"
         ? adjustment.nights * adjustment.pricePerNightCents
-        : adjustment.kind === "POSE_HOURS" &&
-            adjustment.hourlyCostCents !== undefined
+        : adjustment.kind === "POSE_HOURS" && adjustment.hourlyCostCents !== undefined
           ? Math.round(adjustment.hours * adjustment.hourlyCostCents)
           : null;
     return [
@@ -331,13 +293,8 @@ export function calculateQuoteComponentCheck(
   });
 
   const rows = Array.from(rowsByKey.values())
-    .map(({ ouvrageIds, ...row }) => ({
-      ...row,
-      ouvrageCount: ouvrageIds.size,
-    }))
-    .sort((left, right) =>
-      left.name.localeCompare(right.name, "fr", { sensitivity: "base" }),
-    );
+    .map(({ ouvrageIds, ...row }) => ({ ...row, ouvrageCount: ouvrageIds.size }))
+    .sort((left, right) => left.name.localeCompare(right.name, "fr", { sensitivity: "base" }));
 
   return {
     rows,
@@ -346,19 +303,13 @@ export function calculateQuoteComponentCheck(
     rejectedOptionHours: finalizeHours(rejectedOptionHours),
     lines: details,
     totalCostCents: adjustedPricing.totalCostCents,
-    knownLinesCostCents: details.reduce(
-      (sum, line) => sum + (line.totalCostCents ?? 0),
-      0,
-    ),
+    knownLinesCostCents: details.reduce((sum, line) => sum + (line.totalCostCents ?? 0), 0),
     knownAdjustmentCostCents: details.reduce(
       (sum, line) => sum + (line.adjustmentCostCents ?? 0),
       0,
     ),
-    missingCostCount: details.filter((line) => line.totalCostCents === null)
-      .length,
-    retainedLineCount: details.filter(
-      (line) => line.retainedOptionLabel !== null,
-    ).length,
+    missingCostCount: details.filter((line) => line.totalCostCents === null).length,
+    retainedLineCount: details.filter((line) => line.retainedOptionLabel !== null).length,
     pendingLineCount,
     rejectedLineCount,
     unallocated,
