@@ -33,6 +33,7 @@ import {
   applyPlanningDeleteAbsenceBatchMutation,
   applyPlanningFullWeekAbsenceMutation,
   applyPlanningMacroMutation,
+  applyPlanningOverheadMutation,
   applyPlanningHoursBatchMutation,
   applyPlanningPersonCapacityMutation,
   applyPlanningPotentialOrderMutation,
@@ -99,7 +100,14 @@ async function snapshot(
     endYear,
     quotes.quotes,
   );
-  const firmLoadByWeek = new Map<string, number>();
+  const plannedOverheadHours = Object.fromEntries(
+    weeks.flatMap((week) =>
+      planning.plannedOverheadHours[week] === undefined
+        ? []
+        : [[week, planning.plannedOverheadHours[week]]],
+    ),
+  );
+  const firmLoadByWeek = new Map<string, number>(Object.entries(plannedOverheadHours));
   const provisionalLoadByWeek = new Map<string, number>();
 
   for (const row of rows) {
@@ -132,6 +140,7 @@ async function snapshot(
     weeks,
     rows,
     provisionalRows,
+    plannedOverheadHours,
     weeklyCapacity: buildWeeklyCapacityIndicators(
       weeks,
       peopleCapacity,
@@ -195,7 +204,14 @@ export async function POST(request: Request) {
     const context = await requireModuleRequestContext("planning", "WRITE");
     const planningRepository = createPlanningRepository();
 
-    if (input.action === "setMacroHours") {
+    if (input.action === "setPlannedOverheadHours") {
+      await requireSpecialPermission(context.user, "planning.edit_macro");
+      assertPlanningWeekEditable(input.week);
+      if (!planningYearWeekIdsRange(year, endYear).includes(input.week)) {
+        throw new Error("PLANNING_OVERHEAD_WEEK_INVALID");
+      }
+      await planningRepository.mutate((payload) => applyPlanningOverheadMutation(payload, input));
+    } else if (input.action === "setMacroHours") {
       await requireSpecialPermission(context.user, "planning.edit_macro");
       assertPlanningWeekEditable(input.week);
       const chantiers = await createChantiersRepository(context).load();

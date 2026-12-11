@@ -9,6 +9,7 @@ import {
   provisionalAllocationKey,
   planningAbsenceTypeSchema,
   planningActivitySchema,
+  plannedOverheadHoursSchema,
   type PlanningPayload,
 } from "./domain";
 
@@ -25,6 +26,11 @@ const weekdayHoursMutationSchema = z.object({
 });
 
 export const planningMutationSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("setPlannedOverheadHours"),
+    week: weekSchema,
+    hours: plannedOverheadHoursSchema,
+  }),
   z.object({
     action: z.literal("setMacroHours"),
     chantierId: z.string().uuid(),
@@ -695,4 +701,14 @@ export function applyPlanningDeleteAbsenceBatchMutation(
       : absence,
   );
   return parsePlanningPayload(payload);
+}
+
+export function applyPlanningOverheadMutation(
+  payload: PlanningPayload,
+  input: Extract<z.infer<typeof planningMutationSchema>, { action: "setPlannedOverheadHours" }>,
+): PlanningPayload {
+  const plannedOverheadHours = { ...payload.plannedOverheadHours };
+  if (input.hours === 0) delete plannedOverheadHours[input.week];
+  else plannedOverheadHours[input.week] = input.hours;
+  return parsePlanningPayload({ ...payload, plannedOverheadHours });
 }

@@ -24,6 +24,8 @@ const isoWeekSchema = z
   .string()
   .regex(/^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/, "PLANNING_WEEK_INVALID");
 
+export const plannedOverheadHoursSchema = z.number().finite().nonnegative().max(10_000);
+
 export const planningMacroAllocationSchema = z.object({
   chantierId: z.string().uuid(),
   activity: planningActivitySchema,
@@ -120,6 +122,7 @@ export const planningPayloadSchema = z
     editRevisions: z.record(z.number().int().nonnegative()).optional(),
     editHistory: z.array(editHistorySchema).optional(),
     macroAllocations: z.array(planningMacroAllocationSchema),
+    plannedOverheadHours: z.record(isoWeekSchema, plannedOverheadHoursSchema).default({}),
     provisionalAllocations: z.array(planningProvisionalAllocationSchema).default([]),
     actualHours: z.array(planningActualHoursSchema).default([]),
     indirectHours: z.array(planningIndirectHoursSchema).default([]),
@@ -313,6 +316,7 @@ export function createInitialPlanningPayload(): PlanningPayload {
   return {
     schemaVersion: 1,
     macroAllocations: [],
+    plannedOverheadHours: {},
     provisionalAllocations: [],
     actualHours: [],
     indirectHours: [],
