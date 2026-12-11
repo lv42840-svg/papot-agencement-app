@@ -48,6 +48,8 @@ type ParagraphOptions = {
   bold?: boolean;
   italic?: boolean;
   keepNext?: boolean;
+  spacingBeforeTwips?: number;
+  spacingAfterTwips?: number;
   fontSizePx?: number;
   fontName?: string;
 };
@@ -245,6 +247,11 @@ function paragraphXml(runs: string, options: ParagraphOptions = {}): string {
   const paragraphProperties: string[] = [];
   if (options.align) paragraphProperties.push(`<w:jc w:val="${options.align}"/>`);
   if (options.keepNext) paragraphProperties.push("<w:keepNext/><w:keepLines/>");
+  if (options.spacingBeforeTwips !== undefined || options.spacingAfterTwips !== undefined) {
+    paragraphProperties.push(
+      `<w:spacing w:before="${options.spacingBeforeTwips ?? 0}" w:after="${options.spacingAfterTwips ?? 0}"/>`,
+    );
+  }
   const pPr =
     paragraphProperties.length > 0 ? `<w:pPr>${paragraphProperties.join("")}</w:pPr>` : "";
   return `<w:p>${pPr}${runs}</w:p>`;
@@ -626,7 +633,7 @@ export function replaceQuoteWordV2Layout(documentXml: string): string {
     normalizeTableProperties(table, QUOTE_TABLE_WIDTHS),
   );
   next = replaceTableAroundAnchor(next, QUOTE_OPTIONS_ANCHOR, (table) =>
-    normalizeTableProperties(table, QUOTE_TABLE_WIDTHS, { removeRepeatingHeader: true }),
+    normalizeTableProperties(table, QUOTE_TABLE_WIDTHS),
   );
   next = replaceFinancialTable(next);
   return next
@@ -928,15 +935,14 @@ export function replaceQuoteOptionsAnchor(
     throw new Error("QUOTE_WORD_V2_OPTIONS_COLUMN_COUNT_INVALID");
   }
 
-  const rows: string[] = [
-    simpleSixColumnRowXml(
-      anchorRow,
-      templateCells,
-      "OPTIONS NON COMPRISES DANS LE TOTAL DU DEVIS",
-      "",
-      { bold: true, fontSizePx: 14, keepNext: true },
-    ),
-  ];
+  const title = plainParagraphXml("OPTIONS NON COMPRISES DANS LE TOTAL DU DEVIS", {
+    bold: true,
+    fontSizePx: 14,
+    keepNext: true,
+    spacingBeforeTwips: 280,
+    spacingAfterTwips: 100,
+  });
+  const rows: string[] = [];
 
   for (const option of document.pendingOptions) {
     rows.push(
@@ -960,7 +966,62 @@ export function replaceQuoteOptionsAnchor(
     }
   }
 
-  return `${documentXml.slice(0, rowStart)}${rows.join("")}${documentXml.slice(rowEnd)}`;
+  const beforeOptionRows = documentXml
+    .slice(tableStart, rowStart)
+    .replace(WORD_PARAGRAPH_PATTERN, (paragraph) => {
+      if (paragraph.includes("<w:keepNext")) return paragraph;
+      return paragraph.includes("<w:pPr>")
+        ? paragraph.replace("<w:pPr>", "<w:pPr><w:keepNext/>")
+        : paragraph.replace(/<w:p(?:\s[^>]*)?>/, "$&<w:pPr><w:keepNext/></w:pPr>");
+    });
+  return `${documentXml.slice(0, tableStart)}${title}${beforeOptionRows}${rows.join("")}${documentXml.slice(rowEnd)}`;
+}
+
+function replaceQuoteOptionsTotals(documentXml: string, document: QuoteDocumentData): string {
+  if (document.pendingOptions.length === 0) return documentXml;
+
+  const range = tableRangeAroundAnchor(documentXml, "{{net_a_payer}}");
+  const rows = directTagRanges(range.table, "w:tr");
+  const net = rows.find((row) => range.table.slice(row.start, row.end).includes("{{net_a_payer}}"));
+  const ht = rows.find((row) => range.table.slice(row.start, row.end).includes("{{total_ht}}"));
+  if (!net || !ht) throw new Error("QUOTE_WORD_V2_OPTIONS_TOTALS_ROWS_MISSING");
+
+  const template = range.table.slice(ht.start, ht.end);
+  const cells = directTagRanges(template, "w:tc").map((cell) =>
+    template.slice(cell.start, cell.end),
+  );
+  if (cells.length !== 2) throw new Error("QUOTE_WORD_V2_OPTIONS_TOTALS_CELLS_INVALID");
+
+  const optionsHt = document.pendingOptions.reduce((sum, option) => sum + option.totalHtCents, 0);
+  const optionsTtc = document.pendingOptions.reduce((sum, option) => sum + option.totalTtcCents, 0);
+  const optionTotalRow = (label: string, amount: number) =>
+    `<w:tr><w:trPr><w:cantSplit/></w:trPr>${makeCell(
+      cells[0]!,
+      plainParagraphXml(label, { bold: true, fontSizePx: 13 }),
+      { fill: "F3F4F7" },
+    )}${makeCell(
+      cells[1]!,
+      plainParagraphXml(formatMoneyCents(amount), { align: "right", bold: true, fontSizePx: 13 }),
+      { fill: "F3F4F7" },
+    )}</w:tr>`;
+  const position = range.start + net.end;
+  return (
+    documentXml.slice(0, position) +
+    optionTotalRow("Total options HT (en sus)", optionsHt) +
+    optionTotalRow("Total options TTC (en sus)", optionsTtc) +
+    documentXml.slice(position)
+  );
+}
+
+export function renderQuoteWordV2OptionsTotals(
+  template: Uint8Array,
+  document: QuoteDocumentData,
+): Uint8Array {
+  return renderDocumentXml(
+    template,
+    (xml) => replaceQuoteOptionsTotals(xml, document),
+    "QUOTE_WORD_V2_DOCUMENT_XML_MISSING",
+  );
 }
 
 function replaceQuoteCustomerDiscountRow(documentXml: string, document: QuoteDocumentData): string {
