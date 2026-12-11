@@ -63,6 +63,7 @@ type PlanningSnapshot = {
   weeks: string[];
   rows: GrandPlanningChantierRow[];
   provisionalRows: GrandPlanningProvisionRow[];
+  plannedOverheadHours: Record<string, number>;
   weeklyCapacity: WeeklyCapacity[];
   peopleCapacity: PersonCapacity[];
   availableAccounts: Array<{ id: string; displayName: string }>;
@@ -624,6 +625,40 @@ export function GrandPlanningWorkspace({
     setAbsenceType(absence.type);
     setAbsenceDate(absence.date);
     setAbsenceHours(formatHours(absence.hours));
+  }
+
+  async function saveOverheadCell(week: string, value: string) {
+    if (!snapshot?.capabilities.canEditMacro || savingKey !== null) return;
+    const key = `overhead:${week}`;
+    function clearDraft() {
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    }
+    const hours = parseHours(value);
+    if (hours === null || hours > 10_000) {
+      clearDraft();
+      setMessage("Valeur invalide : saisis un nombre d’heures entre 0 et 10 000.");
+      return;
+    }
+    if (hours === (snapshot.plannedOverheadHours?.[week] ?? 0)) {
+      clearDraft();
+      return;
+    }
+    try {
+      if (
+        await postPlanningMutation(
+          { action: "setPlannedOverheadHours", week, hours },
+          "Frais généraux / SAV enregistrés.",
+        )
+      )
+        clearDraft();
+    } catch {
+      setSavingKey(null);
+      setMessage("Impossible d’enregistrer les frais généraux / SAV.");
+    }
   }
 
   async function saveCell(
@@ -1532,6 +1567,7 @@ export function GrandPlanningWorkspace({
                     })
                   }
                   onSaveFirm={saveCell}
+                  onSaveOverhead={saveOverheadCell}
                   onSaveProvision={saveProvisionalCell}
                   onMoveFirm={moveFirm}
                   onMoveProvision={movePotential}

@@ -31,6 +31,7 @@ type GridSnapshot = {
   weeks: string[];
   rows: GrandPlanningChantierRow[];
   provisionalRows: GrandPlanningProvisionRow[];
+  plannedOverheadHours: Record<string, number>;
   weeklyCapacity: WeekCapacity[];
   capabilities: { canEditMacro: boolean };
 };
@@ -55,6 +56,7 @@ type Props = {
     week: string,
     value: number,
   ) => Promise<void>;
+  onSaveOverhead: (week: string, value: string) => Promise<void>;
   onMoveFirm: (chantierId: string, direction: -1 | 1) => Promise<void>;
   onMoveProvision: (caseId: string, direction: -1 | 1) => Promise<void>;
   onTogglePotential: () => Promise<void>;
@@ -92,6 +94,7 @@ export function PlanningExcelGrid({
   onDraftChange,
   onDraftClear,
   onSaveFirm,
+  onSaveOverhead,
   onSaveProvision,
   onMoveFirm,
   onMoveProvision,
@@ -358,6 +361,44 @@ export function PlanningExcelGrid({
               {tripleValues(ACTIVITIES.map((activity) => weeklyTotalFor(activity, week)))}
             </td>
           ))}
+        </tr>
+        <tr className="excelChantierRow">
+          <th scope="row" className="excelFixed excelFixedName excelChantierName">
+            <strong>Frais généraux / SAV</strong>
+          </th>
+          <td className="excelFixed excelFixedPlan excelMetricCell" />
+          <td className="excelFixed excelFixedActual excelMetricCell" />
+          <td className="excelFixed excelFixedRemaining excelMetricCell" />
+          {snapshot.weeks.map((week) => {
+            const key = `overhead:${week}`;
+            const hours = snapshot.plannedOverheadHours?.[week] ?? 0;
+            const readOnly =
+              !snapshot.capabilities.canEditMacro ||
+              Boolean(metaByWeek.get(week)?.isPast) ||
+              savingKey !== null;
+            return (
+              <td key={week} className={["excelWeekCell", weekClass(week)].join(" ")}>
+                <div className="excelTriple">
+                  <input
+                    aria-label={`Frais généraux / SAV ${week}`}
+                    inputMode="decimal"
+                    style={{ gridColumn: "1 / -1" }}
+                    value={drafts[key] ?? (hours === 0 ? "" : fmt(hours))}
+                    readOnly={readOnly}
+                    onChange={(event) => onDraftChange(key, event.target.value)}
+                    onFocus={() => setSelection(null)}
+                    onBlur={(event) => {
+                      if (!readOnly) void onSaveOverhead(week, event.currentTarget.value);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                      if (event.key === "Escape") onDraftClear(key);
+                    }}
+                  />
+                </div>
+              </td>
+            );
+          })}
         </tr>
         {snapshot.rows.length === 0 && snapshot.provisionalRows.length === 0 ? (
           <tr>

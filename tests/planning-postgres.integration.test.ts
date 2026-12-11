@@ -47,6 +47,7 @@ describeWithPostgres("Planning PostgreSQL storage", () => {
     await expect(createPostgresPlanningRepository(pool).load()).resolves.toEqual({
       schemaVersion: 1,
       macroAllocations: [],
+      plannedOverheadHours: {},
       provisionalAllocations: [],
       actualHours: [],
       indirectHours: [],
@@ -77,11 +78,12 @@ describeWithPostgres("Planning PostgreSQL storage", () => {
     });
   });
 
-  it("persists SAV and overhead hours without any chantier link", async () => {
+  it("keeps planned and actual SAV and overhead hours separate without a chantier link", async () => {
     const repository = createPostgresPlanningRepository(pool);
     const userId = "33333333-3333-4333-8333-333333333333";
     await repository.mutate((payload) => ({
       ...payload,
+      plannedOverheadHours: { "2026-W39": 12.5 },
       indirectHours: [
         { userId, week: "2026-W39", category: "SAV" as const, hours: 6 },
         { userId, week: "2026-W39", category: "GENERAL" as const, hours: 4.5 },
