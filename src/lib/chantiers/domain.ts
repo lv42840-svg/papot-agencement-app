@@ -50,6 +50,16 @@ export const chantierHoursSchema = z.object({
   install: z.number().nonnegative(),
 });
 
+export const technicalDocumentSchema = z.object({
+  id: z.string().uuid(),
+  fileName: z.string().trim().min(1).max(200),
+  sizeBytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  uploadedAt: isoDateTimeSchema,
+  uploadedByName: z.string().trim().min(1).max(120),
+});
+export type TechnicalDocument = z.infer<typeof technicalDocumentSchema>;
+
 const technicalBaseSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1).max(240),
@@ -58,6 +68,7 @@ const technicalBaseSchema = z.object({
   installedByUs: z.boolean(),
   sourceQuoteId: z.string().uuid().nullable().default(null),
   sourceQuoteLineId: z.string().uuid().nullable().default(null),
+  documents: z.array(technicalDocumentSchema).max(100).optional(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
 });
