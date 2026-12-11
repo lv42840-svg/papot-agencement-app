@@ -10,16 +10,9 @@ import {
 } from "@/lib/quotes/component-check";
 import type { NativeQuoteRecord } from "@/lib/quotes/store";
 
-const quantityFormatter = new Intl.NumberFormat("fr-FR", {
-  maximumFractionDigits: 6,
-});
-const hourFormatter = new Intl.NumberFormat("fr-FR", {
-  maximumFractionDigits: 2,
-});
-const moneyFormatter = new Intl.NumberFormat("fr-FR", {
-  style: "currency",
-  currency: "EUR",
-});
+const quantityFormatter = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 6 });
+const hourFormatter = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+const moneyFormatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
 function money(cents: number | null): string {
   return cents === null ? "Non renseigné" : moneyFormatter.format(cents / 100);
@@ -37,9 +30,7 @@ function DisbursementTotals({
   showHours: boolean;
 }) {
   const hasIncompleteCost =
-    check.lines.length === 0 ||
-    check.totalCostCents === null ||
-    check.unallocated.length > 0;
+    check.lines.length === 0 || check.totalCostCents === null || check.unallocated.length > 0;
   const quantities = [
     ["Total heures", check.plannedHours.total],
     ["BE", check.plannedHours.be],
@@ -50,8 +41,7 @@ function DisbursementTotals({
     <>
       {hasIncompleteCost ? (
         <p className="quoteDisbursementNote">
-          Certains coûts ne sont pas renseignés ou des ajustements ne sont pas
-          imputés.
+          Certains coûts ne sont pas renseignés ou des ajustements ne sont pas imputés.
         </p>
       ) : null}
       {showHours ? (
@@ -64,27 +54,20 @@ function DisbursementTotals({
           ))}
         </dl>
       ) : null}
-      {check.retainedLineCount > 0 ||
-      check.pendingLineCount > 0 ||
-      check.rejectedLineCount > 0 ? (
+      {check.retainedLineCount > 0 || check.pendingLineCount > 0 || check.rejectedLineCount > 0 ? (
         <p className="quoteDisbursementNote">
-          Lignes d’options retenues incluses : {check.retainedLineCount}. En
-          attente exclues : {check.pendingLineCount}. Refusées exclues :{" "}
-          {check.rejectedLineCount}.
+          Lignes d’options retenues incluses : {check.retainedLineCount}. En attente exclues :{" "}
+          {check.pendingLineCount}. Refusées exclues : {check.rejectedLineCount}.
         </p>
       ) : null}
       {check.unallocated.length > 0 ? (
-        <section
-          className="quoteDisbursementWarning"
-          aria-label="Ajustements non imputés"
-        >
+        <section className="quoteDisbursementWarning" aria-label="Ajustements non imputés">
           <h3>Ajustements non imputés, hors total</h3>
           <ul>
             {check.unallocated.map((entry) => (
               <li key={entry.id}>
                 {entry.label}
-                {entry.optionLabel ? ` · ${entry.optionLabel}` : ""} :{" "}
-                {money(entry.knownCostCents)}
+                {entry.optionLabel ? ` · ${entry.optionLabel}` : ""} : {money(entry.knownCostCents)}
               </li>
             ))}
           </ul>
@@ -96,16 +79,13 @@ function DisbursementTotals({
 
 function isLabour(row: { activity: string | null; unit: string }) {
   return (
-    (row.activity !== null &&
-      ["BE", "ATELIER", "POSE"].includes(row.activity)) ||
+    (row.activity !== null && ["BE", "ATELIER", "POSE"].includes(row.activity)) ||
     /^(?:h|heures?)$/i.test(row.unit.trim())
   );
 }
 
 function DisbursementRollup({ check }: { check: DisbursementCheck }) {
-  const rows = check.rows.filter(
-    (row) => row.plannedQuantity > 0 && !isLabour(row),
-  );
+  const rows = check.rows.filter((row) => row.plannedQuantity > 0 && !isLabour(row));
   return (
     <section>
       <h3>Composants cumulés</h3>
@@ -134,9 +114,7 @@ function DisbursementRollup({ check }: { check: DisbursementCheck }) {
               {rows.map((row) => (
                 <tr key={row.key}>
                   <th scope="row">{row.name}</th>
-                  <td>
-                    {row.activity ? productionActivityLabel(row.activity) : "—"}
-                  </td>
+                  <td>{row.activity ? productionActivityLabel(row.activity) : "—"}</td>
                   <td className="quoteDisbursementNumber">
                     {quantityFormatter.format(row.plannedQuantity)}
                   </td>
@@ -165,15 +143,9 @@ function purchasesCost(
   components: DisbursementCheck["lines"][number]["components"],
 ): number | null {
   const purchases = components.filter((component) => !isLabour(component));
-  if (
-    !purchases.length ||
-    purchases.some((component) => component.totalCostCents === null)
-  )
+  if (!purchases.length || purchases.some((component) => component.totalCostCents === null))
     return null;
-  return purchases.reduce(
-    (sum, component) => sum + (component.totalCostCents ?? 0),
-    0,
-  );
+  return purchases.reduce((sum, component) => sum + (component.totalCostCents ?? 0), 0);
 }
 
 function DisbursementDetails({ check }: { check: DisbursementCheck }) {
@@ -203,11 +175,7 @@ function DisbursementDetails({ check }: { check: DisbursementCheck }) {
             {check.lines.map((line) => (
               <tbody key={line.id}>
                 <tr className="quoteDisbursementOuvrage">
-                  <th
-                    colSpan={3}
-                    scope="rowgroup"
-                    className="quoteDisbursementDesignation"
-                  >
+                  <th colSpan={3} scope="rowgroup" className="quoteDisbursementDesignation">
                     <strong>
                       {line.number ? `${line.number} · ` : ""}
                       {line.description || "Ligne sans désignation"}
@@ -228,8 +196,7 @@ function DisbursementDetails({ check }: { check: DisbursementCheck }) {
                   <td className="quoteDisbursementNumber">
                     <small>Achats HT</small>
                     <strong>{money(purchasesCost(line.components))}</strong>
-                    {line.adjustmentCostCents !== null &&
-                    line.adjustmentCostCents !== 0 ? (
+                    {line.adjustmentCostCents !== null && line.adjustmentCostCents !== 0 ? (
                       <small>Ajustements hors tableau</small>
                     ) : null}
                   </td>
@@ -244,14 +211,10 @@ function DisbursementDetails({ check }: { check: DisbursementCheck }) {
                     </td>
                     <td>{component.unit}</td>
                     <td className="quoteDisbursementNumber">
-                      {isLabour(component)
-                        ? "—"
-                        : money(component.unitCostCents)}
+                      {isLabour(component) ? "—" : money(component.unitCostCents)}
                     </td>
                     <td className="quoteDisbursementNumber">
-                      {isLabour(component)
-                        ? "—"
-                        : money(component.totalCostCents)}
+                      {isLabour(component) ? "—" : money(component.totalCostCents)}
                     </td>
                   </tr>
                 ))}
@@ -285,9 +248,9 @@ export function QuoteDisbursementView({
         <DisbursementDetails check={check} />
       )}
       <p className="quoteDisbursementNote">
-        Achats et coûts horaires du chiffrage, hors prix de vente et marge. Les
-        ajustements imputés sont inclus dans le coût des lignes ; les heures de
-        pose ajoutées ne constituent pas une quantité de composant.
+        Achats et coûts horaires du chiffrage, hors prix de vente et marge. Les ajustements imputés
+        sont inclus dans le coût des lignes ; les heures de pose ajoutées ne constituent pas une
+        quantité de composant.
       </p>
     </div>
   );
@@ -308,10 +271,7 @@ export function ChantierQuoteDisbursement({
   const check = useMemo(() => {
     if (!mode) return null;
     try {
-      return calculateQuoteComponentCheck(
-        quote.model.items,
-        quote.pricingConfig,
-      );
+      return calculateQuoteComponentCheck(quote.model.items, quote.pricingConfig);
     } catch {
       return null;
     }
@@ -324,9 +284,8 @@ export function ChantierQuoteDisbursement({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMode(null);
       if (event.key !== "Tab") return;
-      const focusable = dialog.current?.querySelectorAll<HTMLButtonElement>(
-        "button:not(:disabled)",
-      );
+      const focusable =
+        dialog.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
       if (!focusable?.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -397,9 +356,7 @@ export function ChantierQuoteDisbursement({
                     <p className="quoteDisbursementInternal">
                       Document interne · Ne pas transmettre au client
                     </p>
-                    <h2 id={titleId}>
-                      Déboursé {mode === "TOTAL" ? "cumulé" : "par ligne"}
-                    </h2>
+                    <h2 id={titleId}>Déboursé {mode === "TOTAL" ? "cumulé" : "par ligne"}</h2>
                     <p>
                       {quoteRef}
                       {clientName ? ` · ${clientName}` : ""}
@@ -416,27 +373,21 @@ export function ChantierQuoteDisbursement({
                     <X size={18} />
                   </button>
                 </header>
-                <div
-                  className="quoteDisbursementControls"
-                  role="group"
-                  aria-label="Impression"
-                >
+                <div className="quoteDisbursementControls" role="group" aria-label="Impression">
                   <button
                     type="button"
                     className="secondaryButton"
                     disabled={!check}
                     onClick={() => window.print()}
                   >
-                    <Printer size={16} /> Imprimer{" "}
-                    {mode === "TOTAL" ? "la synthèse" : "le détail"}
+                    <Printer size={16} /> Imprimer {mode === "TOTAL" ? "la synthèse" : "le détail"}
                   </button>
                 </div>
                 {check ? (
                   <QuoteDisbursementView check={check} mode={mode} />
                 ) : (
                   <p className="quoteDisbursementContent" role="alert">
-                    Déboursé indisponible : vérifiez le chiffrage et ses
-                    ajustements.
+                    Déboursé indisponible : vérifiez le chiffrage et ses ajustements.
                   </p>
                 )}
               </section>
@@ -602,8 +553,7 @@ export function ChantierQuoteDisbursement({
                     margin: 0 !important;
                     background: white !important;
                   }
-                  body:has(> .quoteDisbursementPrintable)
-                    > :not(.quoteDisbursementPrintable) {
+                  body:has(> .quoteDisbursementPrintable) > :not(.quoteDisbursementPrintable) {
                     display: none !important;
                   }
                   .quoteDisbursementPrintable {
