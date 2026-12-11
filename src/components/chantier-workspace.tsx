@@ -179,9 +179,11 @@ function statusTone(item: ChantierRecord): string {
 export function ChantierWorkspace({
   chantierId,
   canViewIntercompany = false,
+  canViewQuoteDisbursement = false,
 }: {
   chantierId: string;
   canViewIntercompany?: boolean;
+  canViewQuoteDisbursement?: boolean;
 }) {
   const [chantiersSnapshot, setChantiersSnapshot] = useState<ChantiersSnapshot | null>(null);
   const [commercialSnapshot, setCommercialSnapshot] = useState<CommercialSnapshot | null>(null);
@@ -506,6 +508,7 @@ export function ChantierWorkspace({
         ) : null}
         {activeTab === "follow" ? (
           <FollowTab
+            canViewQuoteDisbursement={canViewQuoteDisbursement}
             chantier={chantier}
             commercialCase={commercialCase}
             quotes={quotesSnapshot?.payload ?? { schemaVersion: 1, quotes: [] }}
@@ -1229,6 +1232,7 @@ function LifecycleTab({
 }
 
 function FollowTab({
+  canViewQuoteDisbursement,
   chantier,
   commercialCase,
   quotes,
@@ -1242,11 +1246,13 @@ function FollowTab({
   quotes: NativeQuotesPayload;
   busy: boolean;
   capabilities: ChantierCapabilities;
+  canViewQuoteDisbursement: boolean;
   mutate: (body: MutationBody, message: string) => Promise<boolean>;
   mutateCommercial: (body: MutationBody, message: string) => Promise<boolean>;
 }) {
   return (
     <ChantierOperationalWorkspace
+      canViewQuoteDisbursement={canViewQuoteDisbursement}
       chantier={chantier}
       commercialCase={commercialCase}
       quotes={quotes}
