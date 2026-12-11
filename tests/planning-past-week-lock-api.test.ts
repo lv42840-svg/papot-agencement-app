@@ -7,9 +7,12 @@ const routeSource = readFileSync(
 );
 
 describe("planning API past-week lock", () => {
-  it("guards both firm and provisional weekly mutations server-side", () => {
+  it("guards firm, provisional and planned overhead hours server-side", () => {
     expect(routeSource).toContain("assertPlanningWeekEditable");
     expect(routeSource).toContain("isPlanningWeekCurrentOrPast");
-    expect(routeSource.split("assertPlanningWeekEditable(input.week);")).toHaveLength(3);
+    expect(routeSource.split("assertPlanningWeekEditable(input.week);")).toHaveLength(4);
+    expect(routeSource).toMatch(
+      /if \(input\.action === "setPlannedOverheadHours"\) \{[^}]*assertPlanningWeekEditable\(input\.week\);/,
+    );
   });
 });
