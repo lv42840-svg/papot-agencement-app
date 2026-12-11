@@ -351,7 +351,7 @@ it.skipIf(process.env.PAPOT_RUN_PDF_INTEGRATION !== "1")(
       "D-2026-0042",
       payloads,
       readFileSync(new URL("../docs/templates/PAPOT_Template_Devis_V2.docx", import.meta.url)),
-      async () => null,
+      async () => { throw new Error("Unexpected photo in quote fixture"); },
     );
     const pdfText = execFileSync("pdftotext", ["-layout", "-", "-"], {
       input: generated.pdf,
