@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ChantierQuoteDisbursement } from "@/components/chantier-quote-disbursement";
 import {
   BE_STATUS_LABELS,
   CHANTIER_OPERATIONAL_SPACES,
@@ -59,6 +60,7 @@ type CoreProps = {
 };
 
 type Props = CoreProps & {
+  canViewQuoteDisbursement: boolean;
   commercialCase: CommercialCase | null;
   quotes: NativeQuotesPayload;
   mutateCommercial: Mutate;
@@ -97,6 +99,7 @@ function originLabel(originKind: TechnicalOrigin, originLabelValue: string | nul
 }
 
 export function ChantierOperationalWorkspace({
+  canViewQuoteDisbursement,
   chantier,
   commercialCase,
   quotes,
@@ -176,6 +179,7 @@ export function ChantierOperationalWorkspace({
           <>
             {space === "admin" ? (
               <AdminSpace
+                canViewQuoteDisbursement={canViewQuoteDisbursement}
                 chantier={chantier}
                 commercialCase={commercialCase}
                 quotes={quotes}
@@ -225,6 +229,7 @@ export function ChantierOperationalWorkspace({
 }
 
 function AdminSpace({
+  canViewQuoteDisbursement,
   chantier,
   commercialCase,
   quotes,
@@ -237,6 +242,7 @@ function AdminSpace({
   commercialCase: CommercialCase | null;
   quotes: NativeQuotesPayload;
   quoteGroups: QuoteGroup[];
+  canViewQuoteDisbursement: boolean;
   mutateCommercial: Mutate;
 }) {
   const retainedIds = new Set(commercialCase?.retainedQuoteIds ?? []);
@@ -346,6 +352,12 @@ function AdminSpace({
                       Voir le PDF
                     </a>
                   ) : null}
+                  {canViewQuoteDisbursement && commercialCase && quote.finalPdf ? (
+                    <ChantierQuoteDisbursement
+                      quote={quote}
+                      clientName={commercialCase.clientName}
+                    />
+                  ) : null}
                   <a href={`/devis/${quote.id}`}>Ouvrir le devis</a>
                 </div>
               </article>
@@ -379,6 +391,12 @@ function AdminSpace({
                       Voir le PDF
                     </a>
                   ) : null}
+                  {canViewQuoteDisbursement && commercialCase && quote.finalPdf ? (
+                    <ChantierQuoteDisbursement
+                      quote={quote}
+                      clientName={commercialCase.clientName}
+                    />
+                  ) : null}
                   <a href={`/devis/${quote.id}`}>Ouvrir le devis</a>
                   {canModify && quoteCanBeRetained(quote) ? (
                     <button
@@ -410,7 +428,7 @@ function AdminSpace({
   );
 }
 
-type TechnicalSpaceProps = Props & {
+type TechnicalSpaceProps = Omit<Props, "canViewQuoteDisbursement"> & {
   quoteGroups: QuoteGroup[];
 };
 
