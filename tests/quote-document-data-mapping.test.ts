@@ -351,20 +351,38 @@ it.skipIf(process.env.PAPOT_RUN_PDF_INTEGRATION !== "1")(
       "D-2026-0042",
       payloads,
       readFileSync(new URL("../docs/templates/PAPOT_Template_Devis_V2.docx", import.meta.url)),
-      async () => { throw new Error("Unexpected photo in quote fixture"); },
+      async () => {
+        throw new Error("Unexpected photo in quote fixture");
+      },
     );
     const pdfText = execFileSync("pdftotext", ["-layout", "-", "-"], {
       input: generated.pdf,
       encoding: "utf8",
     });
-    const paymentPage = pdfText.split("\f").find((page) => page.includes("Acompte de 30 % à la signature"));
+    const paymentPage = pdfText
+      .split("\f")
+      .find((page) => page.includes("Acompte de 30 % à la signature"));
     expect(paymentPage).toBeDefined();
-    for (const token of ["45 jours fin de mois", "BANQUE EXEMPLE", "COMPTE TEST PAPOT", "IBAN TEST 123",
-      "BIC TEST 456", "Reste à facturer", "NET À PAYER", "Pour le client"]) {
+    for (const token of [
+      "45 jours fin de mois",
+      "BANQUE EXEMPLE",
+      "COMPTE TEST PAPOT",
+      "IBAN TEST 123",
+      "BIC TEST 456",
+      "Reste à facturer",
+      "NET À PAYER",
+      "Pour le client",
+    ]) {
       expect(paymentPage).toContain(token);
     }
-    for (const token of ["D-2026-0042", "FR00123456789", "CLIENT TEST", "10 rue du Client",
-      "Accueil siège social", "Agencement accueil"]) {
+    for (const token of [
+      "D-2026-0042",
+      "FR00123456789",
+      "CLIENT TEST",
+      "10 rue du Client",
+      "Accueil siège social",
+      "Agencement accueil",
+    ]) {
       expect(pdfText).toContain(token);
     }
   },
