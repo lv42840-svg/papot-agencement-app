@@ -312,3 +312,17 @@ it("keeps the fixed deposit, totals and signature in one unsplittable quote row"
   expect(xml.indexOf("Pour le client")).toBeGreaterThan(deposit);
   expect(xml.indexOf(document.client.displayName)).toBeLessThan(xml.indexOf(document.affair.name));
 });
+
+it("applies the PDF settings to generated text without implicit changes to old profiles", () => {
+  const document = makeDocument();
+  const template = readFileSync(templatePath);
+  expect(allWordXml(renderQuoteWordV2FilledDocx(template, document))).not.toContain(
+    '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>',
+  );
+  document.company.pdfTypography = { family: "mono", lineSizePt: 12 };
+  const rendered = allWordXml(renderQuoteWordV2FilledDocx(template, document));
+  const lead = rendered.indexOf("Fabrication banque accueil");
+  expect(lead).toBeGreaterThan(-1);
+  expect(rendered.slice(lead - 190, lead)).toContain('w:ascii="Courier New"');
+  expect(rendered.slice(lead - 190, lead)).toContain('<w:sz w:val="24"/>');
+});

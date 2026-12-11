@@ -1,4 +1,10 @@
 import { z } from "zod";
+import { pdfTypographySchema } from "../documents/pdf-typography";
+import {
+  nativeInvoiceMarketDisplaySchema,
+  nativeProgressLineDisplaySchema,
+  snapshotNativeInvoicePresentation,
+} from "./native-invoice-presentation";
 import { calculateInvoiceDocumentTotals } from "./document-lines";
 import { allocatedBillingLineId } from "./line-ledger";
 import {
@@ -39,6 +45,7 @@ const documentLine = z.object({
   unitPriceCents: cents,
   vatRatePercent: z.number().finite().min(0).max(100),
   cumulativeProgressPercent: progressPercent.optional(),
+  progressDisplay: nativeProgressLineDisplaySchema.optional(),
 });
 const seller = z.object({
   name: z.string().trim().min(1),
@@ -106,6 +113,8 @@ export const nativeIssuedInvoiceSchema = z.object({
   paymentTerms: z.string().trim().min(1),
   directEditorDiscountCents: cents.positive().optional(),
   cumulativeProgressPercent: progressPercent.optional(),
+  pdfTypography: pdfTypographySchema.optional(),
+  marketDisplay: nativeInvoiceMarketDisplaySchema.optional(),
   documentLines: z.array(documentLine).min(1),
   taxGroups: z.array(taxGroup).min(1),
   amountHtCents: cents.positive(),
@@ -288,6 +297,7 @@ export function issueNativeInvoice(
       ? draft.lineProgress?.map((entry) => [entry.lineId, entry.percent])
       : [],
   );
+  const presentation = snapshotNativeInvoicePresentation(payload, draft);
   const record = nativeIssuedInvoiceSchema.parse({
     id: globalThis.crypto.randomUUID(),
     requestId: input.requestId,
@@ -352,8 +362,11 @@ export function issueNativeInvoice(
     ...(draft.type === "PROGRESS" && draft.cumulativePercent != null
       ? { cumulativeProgressPercent: draft.cumulativePercent }
       : {}),
+    ...(profile.pdfTypography ? { pdfTypography: profile.pdfTypography } : {}),
+    ...(presentation.market ? { marketDisplay: presentation.market } : {}),
     documentLines: draft.documentLines.map((line) => {
       const percent = progressByLine.get(allocatedBillingLineId(line) ?? "");
+      const progressDisplay = presentation.progressByDocumentLine.get(line.id);
       return {
         id: line.id,
         origin: line.origin,
@@ -366,6 +379,7 @@ export function issueNativeInvoice(
         unitPriceCents: line.unitPriceCents,
         vatRatePercent: line.vatRatePercent,
         ...(percent !== undefined ? { cumulativeProgressPercent: percent } : {}),
+        ...(progressDisplay ? { progressDisplay } : {}),
       };
     }),
     taxGroups: draft.taxGroups.map((t) => ({ ...t })),

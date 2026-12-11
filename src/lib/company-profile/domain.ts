@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pdfTypographySchema } from "../documents/pdf-typography";
 
 const shortText = z.string().trim().max(240).default("");
 const mediumText = z.string().trim().max(500).default("");
@@ -26,6 +27,7 @@ export const companyProfileSchema = z.object({
   bic: shortText,
   paymentMethods: mediumText,
   chequePayee: mediumText,
+  pdfTypography: pdfTypographySchema.optional(),
 });
 
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;

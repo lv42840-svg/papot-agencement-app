@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  defaultPdfTypography,
+  pdfTypographySchema,
+  type PdfTypography,
+} from "../documents/pdf-typography";
 import { lineHtCents } from "./document-lines";
 import { invoiceSalesTerms } from "./invoice-sales-terms";
 import type { NativeIssuedInvoice } from "./native-issuance";
@@ -53,12 +58,19 @@ function wrap(text: string, limit: number): string[] {
 
 export function generateNativeInvoicePdf(
   invoice: NativeIssuedInvoice,
-  options: { testOnly?: boolean } = {},
+  options: { testOnly?: boolean; typography?: PdfTypography } = {},
 ): Uint8Array {
   const pages: string[][] = [];
   let current: string[] = [];
   let y = 0;
   let index = 0;
+  const typography = pdfTypographySchema.safeParse(options.typography ?? invoice.pdfTypography);
+  const { family, lineSizePt } = typography.success ? typography.data : defaultPdfTypography;
+  const [normalFont, boldFont] = {
+    sans: ["Helvetica", "Helvetica-Bold"],
+    serif: ["Times-Roman", "Times-Bold"],
+    mono: ["Courier", "Courier-Bold"],
+  }[family];
   const left = 20;
   const right = 575;
   const middle = 298;
@@ -66,24 +78,28 @@ export function generateNativeInvoicePdf(
   const blue = "0.22 0.40 0.70";
   const tableBlue = "0.32 0.45 0.66";
   const gray = "0.937 0.937 0.937";
+  const sectionBlue = "0.91 0.886 0.969";
+  const lightSectionBlue = "0.96 0.945 0.98";
   const white = "1 1 1";
   const logo = readFileSync(join(process.cwd(), "public", "logo papot.jpg"));
   const add = (value: string) => current.push(value);
   const width = (value: string, size: number) =>
-    [...value].reduce(
-      (sum, char) =>
-        sum +
-        (/[ilI .,:;!'|]/.test(char)
-          ? 0.27
-          : /[mwMW@%]/.test(char)
-            ? 0.86
-            : /[A-Z]/.test(char)
-              ? 0.64
-              : /[0-9]/.test(char)
-                ? 0.556
-                : 0.52),
-      0,
-    ) * size;
+    family === "mono"
+      ? [...value].length * size * 0.6
+      : [...value].reduce(
+          (sum, char) =>
+            sum +
+            (/[ilI .,:;!'|]/.test(char)
+              ? 0.27
+              : /[mwMW@%]/.test(char)
+                ? 0.86
+                : /[A-Z]/.test(char)
+                  ? 0.64
+                  : /[0-9]/.test(char)
+                    ? 0.556
+                    : 0.52),
+          0,
+        ) * size;
   const wrapTo = (value: string, max: number, size: number) =>
     value.split(/\r?\n/).flatMap((paragraph) => {
       const lines: string[] = [];
@@ -119,8 +135,16 @@ export function generateNativeInvoicePdf(
     add(
       `${color} rg BT /${bold ? "F2" : "F1"} ${size} Tf ${(alignRight ? x - width(value, size) : x).toFixed(2)} ${(PAGE_HEIGHT - top).toFixed(2)} Td (${escaped(value)}) Tj ET`,
     );
-  const numeric = (value: string, x: number, top: number, max: number) =>
-    text(value, x, top, Math.min(8, (max * 8) / Math.max(1, width(value, 8))), false, ink, true);
+  const numeric = (value: string, x: number, top: number, max: number, size = lineSizePt) =>
+    text(
+      value,
+      x,
+      top,
+      Math.min(size, (max * size) / Math.max(1, width(value, size))),
+      false,
+      ink,
+      true,
+    );
   const box = (x: number, top: number, w: number, h: number, color: string) =>
     add(`${color} rg ${x} ${PAGE_HEIGHT - top - h} ${w} ${h} re f`);
   const rule = (top: number) =>
@@ -129,12 +153,36 @@ export function generateNativeInvoicePdf(
     value.split(/\r?\n/).flatMap((paragraph) => wrap(paragraph, limit));
   const formatPercent = (value: number) =>
     new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 6 }).format(value) + " %";
+  const isDeposit = invoice.type === "DEPOSIT";
+  const isSituation = invoice.type === "PROGRESS";
+  const market = invoice.marketDisplay;
   const typeLabel = {
-    STANDARD: "Facture classique",
+    STANDARD: "Facture",
     DEPOSIT: "Facture d'acompte",
-    PROGRESS: "Situation de travaux",
+    PROGRESS:
+      "Facture de situation" + (market?.situationNumber ? " #" + market.situationNumber : ""),
     FINAL: "Facture de solde",
   }[invoice.type];
+  const quantityFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 6 });
+  const quantityLabel = (quantity: number, unit?: string) =>
+    quantityFormat.format(quantity).replace(/[\u202f\u00a0]/g, " ") + (unit ? " " + unit : "");
+  const numbers = isSituation
+    ? [
+        { label: "QTÉ PRÉVUE", end: 302, max: 65 },
+        { label: "QTÉ FACT.", end: 369, max: 63 },
+        { label: "% HT FACT.", end: 428, max: 55 },
+        { label: "PRIX U. HT", end: 483, max: 50 },
+        { label: "TVA", end: 520, max: 33 },
+        { label: "TOTAL HT", end: 570, max: 48 },
+      ]
+    : isDeposit
+      ? [{ label: "TOTAL HT", end: 570, max: 98 }]
+      : [
+          { label: "QTÉ", end: 388, max: 75 },
+          { label: "PRIX U. HT", end: 454, max: 62 },
+          { label: "TVA", end: 502, max: 44 },
+          { label: "TOTAL HT", end: 570, max: 64 },
+        ];
 
   function nextPage() {
     if (pages.length >= 200) throw new Error("BILLING_NATIVE_PDF_PAGE_LIMIT");
@@ -143,10 +191,14 @@ export function generateNativeInvoicePdf(
     if (options.testOnly) text("DOCUMENT TEST / SANS VALEUR FISCALE", left, 15, 9, true, blue);
     if (pages.length === 1) {
       add(`q 80 0 0 80 ${left} ${PAGE_HEIGHT - 102} cm /Logo Do Q`);
-      text("Facture", right, 40, 24, false, blue, true);
+      text(typeLabel, right, 40, 24, false, blue, true);
       text("N° " + invoice.number, right, 56, 9, false, ink, true);
       text("En date du : " + dateFR(invoice.issuedOn), right, 70, 9, false, ink, true);
       text("Échéance au : " + dateFR(invoice.dueOn), right, 84, 9, false, ink, true);
+      if (invoice.quoteLabel !== "Facture sans devis") {
+        const wording = "Sur devis n° " + invoice.quoteLabel;
+        numeric(wording, right, 98, 253, 9);
+      }
       let sellerTop = 113;
       for (const [i, line] of [
         invoice.seller.name,
@@ -180,9 +232,13 @@ export function generateNativeInvoicePdf(
             wrapTo(line, right - middle - 28, 9.5).map((part) => ({ line: part, bold: false })),
           ),
       ];
-      box(middle, 147, right - middle, Math.max(82, buyer.length * 13 + 19), gray);
-      buyer.forEach(({ line, bold }, i) => text(line, middle + 11, 165 + i * 13, 9.5, bold));
-      y = Math.max(sellerTop + 20, 147 + Math.max(82, buyer.length * 13 + 19) + 29);
+      const buyerTop = 113;
+      const buyerHeight = Math.max(70, buyer.length * 13 + 17);
+      box(middle, buyerTop, right - middle, buyerHeight, gray);
+      buyer.forEach(({ line, bold }, i) =>
+        text(line, middle + 11, buyerTop + 16 + i * 13, 9.5, bold),
+      );
+      y = Math.max(sellerTop + 20, buyerTop + buyerHeight + 23);
       for (const part of subdivide(invoice.affairName + " · " + invoice.label, 90)) {
         if (y > CONTENT_BOTTOM - 38) nextPage();
         text(part, left, y, 9.5);
@@ -210,13 +266,7 @@ export function generateNativeInvoicePdf(
     box(left, y, right - left, 22, tableBlue);
     text("N°", left + 4, y + 14, 8, true, white);
     text("DÉSIGNATION", 57, y + 14, 9, true, white);
-    for (const [label, x] of [
-      ["QTÉ", 388],
-      ["PRIX U. HT", 454],
-      ["TVA", 502],
-      ["TOTAL HT", 570],
-    ] as const)
-      text(label, x, y + 14, 8.2, true, white, true);
+    for (const { label, end } of numbers) text(label, end, y + 14, 8, true, white, true);
     y += 22;
   }
   function write(values: string[], bold = false) {
@@ -228,40 +278,139 @@ export function generateNativeInvoicePdf(
       }
   }
 
-  nextPage();
-  header();
-  for (const line of invoice.documentLines) {
-    const isHeading = line.origin === "TITLE";
-    const pieces = wrapTo(line.description, isHeading ? 498 : 249, 8.8);
-    if (
-      !isHeading &&
-      invoice.type === "PROGRESS" &&
-      line.cumulativeProgressPercent !== undefined &&
-      invoice.cumulativeProgressPercent === undefined
-    ) {
-      pieces.push("Avancement cumulé : " + formatPercent(line.cumulativeProgressPercent));
+  function ensureRowSpace() {
+    if (y + rowLineHeight + 8 > CONTENT_BOTTOM) {
+      nextPage();
+      header();
     }
-    let first = true;
-    if (!isHeading) index += 1;
-    for (const description of pieces) {
-      if (y > CONTENT_BOTTOM - 25) {
+  }
+
+  function writeTableRow(
+    descriptions: readonly string[],
+    cells: readonly string[],
+    heading?: "SECTION" | "SUBSECTION",
+  ) {
+    ensureRowSpace();
+    if (heading) {
+      const rowSize = Math.max(13, rowLineHeight);
+      if (y + rowSize * (descriptions.length + 2) > CONTENT_BOTTOM) {
         nextPage();
         header();
       }
-      text(description, 57, y + 12, 8.8, isHeading);
-      if (!isHeading && first) {
-        text(String(index), left + 4, y + 12, 8);
-        const quantity = String(line.quantity).replace(".", ",");
-        numeric(quantity + (line.unit ? " " + line.unit : ""), 388, y + 12, 75);
-        numeric(money(line.unitPriceCents), 454, y + 12, 62);
-        numeric(String(line.vatRatePercent).replace(".", ",") + " %", 502, y + 12, 44);
-        numeric(money(lineHtCents(line)), 570, y + 12, 64);
+      for (const [i, line] of descriptions.entries()) {
+        ensureRowSpace();
+        box(left, y, right - left, rowSize, heading === "SECTION" ? sectionBlue : lightSectionBlue);
+        text(line, 57, y + rowSize - 3, lineSizePt, true);
+        if (i === 0 && cells.length) numeric(cells[0]!, 570, y + rowSize - 3, 73);
+        y += rowSize;
       }
-      y += 13;
-      first = false;
+      return;
     }
-    y += 5;
+    index++;
+    descriptions.forEach((description, i) => {
+      ensureRowSpace();
+      const lineY = y + rowLineHeight - 3;
+      text(description, 57, lineY, lineSizePt);
+      if (i === 0) {
+        text(String(index), left + 4, lineY, Math.min(9, lineSizePt));
+        cells.forEach((value, j) => {
+          const column = numbers[j]!;
+          numeric(value, column.end, lineY, column.max);
+        });
+      }
+      y += rowLineHeight;
+    });
+    y += 4;
     rule(y);
+  }
+
+  const rowLineHeight = Math.ceil(lineSizePt * 1.28) + 1;
+  nextPage();
+  header();
+  if (isDeposit) {
+    const depositText = ["Acompte sur devis " + invoice.quoteLabel];
+    if (market?.depositPercent !== undefined && market.depositPercentBasis) {
+      depositText.push(
+        formatPercent(market.depositPercent) +
+          " du montant du marché : " +
+          money(
+            market.depositPercentBasis === "TTC" ? market.contractTtcCents : market.contractHtCents,
+          ) +
+          " " +
+          market.depositPercentBasis,
+      );
+    }
+    // Preserve edited invoice wording without presenting each distribution row as a sale.
+    for (const description of new Set(invoice.documentLines.map((line) => line.description))) {
+      if (description === "Prestation selon devis " + invoice.quoteLabel) continue;
+      depositText.push(description);
+    }
+    writeTableRow(
+      depositText.flatMap((line) => wrapTo(line, 410, lineSizePt)),
+      [money(invoice.amountHtCents)],
+    );
+  } else {
+    for (const [i, line] of invoice.documentLines.entries()) {
+      if (line.origin === "TITLE") {
+        const heading = line.headingLevel ?? "SECTION";
+        let subtotal = 0;
+        for (const next of invoice.documentLines.slice(i + 1)) {
+          if (
+            next.origin === "TITLE" &&
+            (heading === "SUBSECTION" || next.headingLevel !== "SUBSECTION")
+          )
+            break;
+          subtotal += lineHtCents(next);
+        }
+        writeTableRow(
+          wrapTo(line.description, 420, lineSizePt),
+          subtotal ? [money(subtotal)] : [],
+          heading,
+        );
+        continue;
+      }
+      const pieces = wrapTo(line.description, isSituation ? 177 : 249, lineSizePt);
+      if (
+        isSituation &&
+        line.cumulativeProgressPercent !== undefined &&
+        invoice.cumulativeProgressPercent === undefined
+      ) {
+        pieces.push(
+          ...wrapTo(
+            "Avancement cumulé : " + formatPercent(line.cumulativeProgressPercent),
+            177,
+            lineSizePt,
+          ),
+        );
+      }
+      const display = line.progressDisplay;
+      const normalized =
+        display?.equivalentBilledQuantity !== undefined &&
+        display.contractUnitPriceCents !== undefined &&
+        Math.round(display.equivalentBilledQuantity * display.contractUnitPriceCents) ===
+          lineHtCents(line);
+      const billed = normalized
+        ? quantityLabel(display.equivalentBilledQuantity!, display.plannedUnit)
+        : quantityLabel(line.quantity, line.unit);
+      const amounts = [
+        money(normalized ? display.contractUnitPriceCents! : line.unitPriceCents),
+        formatPercent(line.vatRatePercent),
+        money(lineHtCents(line)),
+      ];
+      writeTableRow(
+        pieces,
+        isSituation
+          ? [
+              display?.plannedQuantity !== undefined
+                ? quantityLabel(display.plannedQuantity, display.plannedUnit)
+                : "-",
+              billed,
+              display ? formatPercent(display.billedHtPercent) : "-",
+              ...amounts,
+            ]
+          : [billed, ...amounts],
+      );
+    }
   }
   y += 20;
   const taxRows = invoice.taxGroups.map((g) => ({
@@ -275,6 +424,18 @@ export function generateNativeInvoicePdf(
     y += 18;
   }
   const totalRows = [
+    ...(market
+      ? [{ label: "Montant du marché HT", amount: market.contractHtCents, bold: true }]
+      : []),
+    ...(market?.previouslyBilledHtCents
+      ? [
+          {
+            label: "Déjà facturé HT",
+            amount: market.previouslyBilledHtCents,
+            bold: false,
+          },
+        ]
+      : []),
     {
       label: invoice.type === "PROGRESS" ? "Situation du jour HT" : "Total net HT",
       amount: invoice.amountHtCents,
@@ -319,8 +480,22 @@ export function generateNativeInvoicePdf(
     ].filter((value): value is string => Boolean(value)),
     ...(invoice.vatOnDebits ? ["TVA acquittée sur les débits."] : []),
   ].flatMap((line) => wrapTo(line, middle - left - 14, 8.4));
+  const balances = [
+    ...(market?.remainingHtCents !== undefined
+      ? [{ label: "Reste à facturer HT", amount: market.remainingHtCents }]
+      : []),
+    ...(isDeposit && market?.remainingTtcCents !== undefined
+      ? [{ label: "Reste à facturer TTC", amount: market.remainingTtcCents }]
+      : []),
+  ];
   const panelHeight = totalRows.length * 14 + 7;
-  if (y + Math.max(panelHeight + 26, 18 + Math.min(terms.length, 12) * 12) > CONTENT_BOTTOM)
+  const settlementHeight = panelHeight + 25 + balances.length * 14;
+  // A normal closing block stays together, without restarting the table header.
+  const termHeight = 24 + terms.length * 12;
+  if (
+    y + Math.max(settlementHeight + 6, Math.min(termHeight, CONTENT_BOTTOM - 56)) >
+    CONTENT_BOTTOM
+  )
     nextPage();
   const panelTop = y;
   const totalPage = current;
@@ -340,6 +515,12 @@ export function generateNativeInvoicePdf(
     white,
     true,
   );
+  balances.forEach(({ label, amount }, i) => {
+    const rowY = y + panelHeight + 25 + i * 14;
+    box(middle, rowY, right - middle, 14, gray);
+    text(label, middle + 9, rowY + 10, 8.5);
+    text(money(amount), right - 9, rowY + 10, 8.5, false, ink, true);
+  });
   text("Conditions de paiement", left, y + 11, 9, true);
   y += 24;
   for (const part of terms) {
@@ -347,7 +528,7 @@ export function generateNativeInvoicePdf(
     text(part, left, y, 8.4);
     y += 12;
   }
-  if (current === totalPage) y = Math.max(y, panelTop + panelHeight + 28);
+  if (current === totalPage) y = Math.max(y, panelTop + settlementHeight + 3);
   y += 9;
   write([
     "Document : " + typeLabel,
@@ -421,8 +602,23 @@ export function generateNativeInvoicePdf(
     current = page;
     if (options.testOnly) text("SPECIMEN - TEST - NON VALABLE", left, 773, 9, true, blue);
     rule(781);
-    text(invoice.number, left, 799, 8);
-    text(`Page ${i + 1}/${total}`, right, 799, 8, false, ink, true);
+    const footer = [
+      invoice.seller.name +
+        " - " +
+        invoice.seller.address +
+        ", " +
+        invoice.seller.postalCode +
+        " " +
+        invoice.seller.city,
+      [invoice.seller.legalForm, "SIRET " + invoice.seller.siret, "RCS " + invoice.seller.rcs]
+        .filter(Boolean)
+        .join(" - "),
+    ]
+      .flatMap((line) => wrapTo(line, 356, 7))
+      .slice(0, 4);
+    footer.forEach((line, n) => text(line, (left + right - width(line, 7)) / 2, 794 + n * 9, 7));
+    numeric(invoice.number, right, 794, 87, 7.5);
+    text(`Page ${i + 1}/${total}`, right, 805, 7.5, false, ink, true);
   }
 
   const objects: Buffer[] = [];
@@ -432,8 +628,8 @@ export function generateNativeInvoicePdf(
   }
   append("<< /Type /Catalog /Pages 2 0 R >>");
   append("");
-  append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-  append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  append(`<< /Type /Font /Subtype /Type1 /BaseFont /${normalFont} /Encoding /WinAnsiEncoding >>`);
+  append(`<< /Type /Font /Subtype /Type1 /BaseFont /${boldFont} /Encoding /WinAnsiEncoding >>`);
   const logoId = append(
     Buffer.concat([
       Buffer.from(
