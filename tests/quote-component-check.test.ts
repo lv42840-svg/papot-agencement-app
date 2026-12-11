@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyQuotePricingConfig } from "../src/lib/quotes/adjustments";
 import { calculateQuoteComponentCheck } from "../src/lib/quotes/component-check";
-import type {
-  QuoteItem,
-  QuoteLine,
-  QuoteOuvrageComponent,
-} from "../src/lib/quotes/model";
+import type { QuoteItem, QuoteLine, QuoteOuvrageComponent } from "../src/lib/quotes/model";
 
 const LIBRARY_COMPONENT_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -77,18 +73,11 @@ describe("quote component check", () => {
         libraryComponent("33333333-3333-4333-8333-333333333333", 3),
       ]),
       line("44444444-4444-4444-8444-444444444444", 4, [
-        libraryComponent(
-          "55555555-5555-4555-8555-555555555555",
-          1.5,
-          "Blanc modifié",
-        ),
+        libraryComponent("55555555-5555-4555-8555-555555555555", 1.5, "Blanc modifié"),
       ]),
     ];
 
-    const check = calculateQuoteComponentCheck(
-      items,
-      createEmptyQuotePricingConfig(),
-    );
+    const check = calculateQuoteComponentCheck(items, createEmptyQuotePricingConfig());
 
     expect(check.rows).toHaveLength(1);
     expect(check.rows[0]).toMatchObject({
@@ -104,27 +93,14 @@ describe("quote component check", () => {
   it("regroupe aussi les composants libres identiques par libellé, unité et activité", () => {
     const items: QuoteItem[] = [
       line("66666666-6666-4666-8666-666666666666", 1, [
-        component(
-          "77777777-7777-4777-8777-777777777777",
-          "  Quincaillerie ",
-          "u",
-          2,
-        ),
+        component("77777777-7777-4777-8777-777777777777", "  Quincaillerie ", "u", 2),
       ]),
       line("88888888-8888-4888-8888-888888888888", 3, [
-        component(
-          "99999999-9999-4999-8999-999999999999",
-          "quincaillerie",
-          "u",
-          4,
-        ),
+        component("99999999-9999-4999-8999-999999999999", "quincaillerie", "u", 4),
       ]),
     ];
 
-    const check = calculateQuoteComponentCheck(
-      items,
-      createEmptyQuotePricingConfig(),
-    );
+    const check = calculateQuoteComponentCheck(items, createEmptyQuotePricingConfig());
 
     expect(check.rows).toHaveLength(1);
     expect(check.rows[0].plannedQuantity).toBe(14);
@@ -183,27 +159,9 @@ describe("quote component check", () => {
   it("totalise BE, atelier et pose en incluant les heures de pose ajoutées", () => {
     const items: QuoteItem[] = [
       line("15151515-1515-4515-8515-151515151515", 2, [
-        component(
-          "16161616-1616-4616-8616-161616161616",
-          "Heure BE",
-          "h",
-          1.5,
-          "BE",
-        ),
-        component(
-          "17171717-1717-4717-8717-171717171717",
-          "Heure atelier",
-          "h",
-          4,
-          "ATELIER",
-        ),
-        component(
-          "18181818-1818-4818-8818-181818181818",
-          "Heure pose",
-          "h",
-          2,
-          "POSE",
-        ),
+        component("16161616-1616-4616-8616-161616161616", "Heure BE", "h", 1.5, "BE"),
+        component("17171717-1717-4717-8717-171717171717", "Heure atelier", "h", 4, "ATELIER"),
+        component("18181818-1818-4818-8818-181818181818", "Heure pose", "h", 2, "POSE"),
       ]),
     ];
     const config = createEmptyQuotePricingConfig();
@@ -238,23 +196,12 @@ describe("déboursé interne imprimable", () => {
       2,
       [
         component("11111111-2222-4333-8444-555555555557", "Panneau", "m²", 3),
-        component(
-          "11111111-2222-4333-8444-555555555558",
-          "Pose",
-          "h",
-          1,
-          "POSE",
-        ),
+        component("11111111-2222-4333-8444-555555555558", "Pose", "h", 1, "POSE"),
       ],
       sectionId,
     );
     const retained = line("11111111-2222-4333-8444-555555555559", 1, [
-      component(
-        "11111111-2222-4333-8444-555555555560",
-        "Quincaillerie",
-        "u",
-        2,
-      ),
+      component("11111111-2222-4333-8444-555555555560", "Quincaillerie", "u", 2),
     ]);
     const pending = line("11111111-2222-4333-8444-555555555561", 50, []);
     const rejected = line("11111111-2222-4333-8444-555555555562", 75, []);
@@ -355,9 +302,7 @@ describe("déboursé interne imprimable", () => {
     expect(view.knownLinesCostCents).toBe(6000);
     expect(view.missingCostCount).toBe(1);
     expect(view.lines[1]?.totalCostCents).toBeNull();
-    expect(view.unallocated).toMatchObject([
-      { label: "Hôtel", knownCostCents: 16000 },
-    ]);
+    expect(view.unallocated).toMatchObject([{ label: "Hôtel", knownCostCents: 16000 }]);
   });
 });
 
@@ -377,30 +322,13 @@ it("multiplies each component by the ouvrage quantity and retains purchase price
         costPriceCents: 3_800,
         unitPriceCents: 6_700,
       },
-      {
-        ...component("achat", "Ventouse", "u", 1),
-        costPriceCents: 18_455,
-        unitPriceCents: 26_000,
-      },
+      { ...component("achat", "Ventouse", "u", 1), costPriceCents: 18_455, unitPriceCents: 26_000 },
     ],
   };
-  const report = calculateQuoteComponentCheck(
-    [quoteLine],
-    createEmptyQuotePricingConfig(),
-  );
+  const report = calculateQuoteComponentCheck([quoteLine], createEmptyQuotePricingConfig());
   expect(report.lines[0]?.components).toMatchObject([
-    {
-      name: "Heure pose",
-      quantity: 3,
-      unitCostCents: 3_800,
-      totalCostCents: 11_400,
-    },
-    {
-      name: "Ventouse",
-      quantity: 3,
-      unitCostCents: 18_455,
-      totalCostCents: 55_365,
-    },
+    { name: "Heure pose", quantity: 3, unitCostCents: 3_800, totalCostCents: 11_400 },
+    { name: "Ventouse", quantity: 3, unitCostCents: 18_455, totalCostCents: 55_365 },
   ]);
   expect(report.totalCostCents).toBe(66_765);
   expect(report.rows.find((row) => row.name === "Ventouse")).toMatchObject({
