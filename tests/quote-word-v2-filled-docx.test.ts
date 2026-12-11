@@ -294,3 +294,19 @@ describe("quote Word V2 filled DOCX", () => {
     );
   });
 });
+
+it("keeps the fixed deposit, totals and signature in one unsplittable quote row", () => {
+  const document = makeDocument();
+  document.totals.totalTtcCents = 896424;
+  const entries = readZipArchive(renderQuoteWordV2FilledDocx(readFileSync(templatePath), document));
+  const xml = Buffer.from(entries.find((entry) => entry.name === "word/document.xml")!.data).toString("utf8");
+  const deposit = xml.indexOf("Acompte de 30 % à la signature");
+  const start = xml.lastIndexOf("<w:tr>", deposit);
+  expect(start).toBeGreaterThan(-1);
+  expect(xml.slice(start, deposit)).toContain("<w:cantSplit/>");
+  const content = xml.replace(/[\u202f\u00a0]/g, " ");
+  expect(content).toContain("2 689,27 € TTC");
+  expect(content).toContain("6 274,97 € TTC");
+  expect(xml.indexOf("Pour le client")).toBeGreaterThan(deposit);
+  expect(xml.indexOf(document.client.displayName)).toBeLessThan(xml.indexOf(document.affair.name));
+});
