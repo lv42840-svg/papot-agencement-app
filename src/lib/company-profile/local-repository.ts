@@ -1,6 +1,6 @@
 import "server-only";
 
-import { readLocalSnapshot, replaceLocalSnapshot } from "@/lib/local-db/runtime";
+import { readLocalSnapshot, mutateLocalSnapshot } from "@/lib/local-db/runtime";
 import { parseCompanyProfile, type CompanyProfile } from "./domain";
 import type { CompanyProfileRepository } from "./repository";
 
@@ -13,8 +13,16 @@ export function createLocalCompanyProfileRepository(): CompanyProfileRepository 
     },
 
     async replace(profile: CompanyProfile) {
-      const saved = await replaceLocalSnapshot(RESOURCE_KEY, parseCompanyProfile, profile);
-      return saved.payload;
+      return mutateLocalSnapshot(RESOURCE_KEY, parseCompanyProfile, (current) => {
+        const payload = { ...profile, pdfTypography: current.payload.pdfTypography };
+        return { payload, result: payload };
+      });
+    },
+    async setPdfTypography(pdfTypography) {
+      return mutateLocalSnapshot(RESOURCE_KEY, parseCompanyProfile, (current) => {
+        const payload = { ...current.payload, pdfTypography };
+        return { payload, result: payload };
+      });
     },
   };
 }

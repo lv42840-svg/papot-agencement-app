@@ -1,3 +1,4 @@
+import type { PdfTypography } from "../documents/pdf-typography";
 import { clientDisplayName, type ClientRecord } from "../clients/domain";
 import type { CommercialCase } from "../commercial/domain";
 import { calculateQuoteAdjustedPricing, type QuoteOptionStatus } from "./adjustments";
@@ -6,6 +7,7 @@ import { buildQuoteItemNumbers } from "./numbering";
 import type { NativeQuoteRecord } from "./store";
 
 export type QuoteDocumentCompanyProfile = {
+  pdfTypography?: PdfTypography;
   name: string;
   addressLine1: string;
   postalCode: string;

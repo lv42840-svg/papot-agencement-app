@@ -11,6 +11,7 @@ export function SettingsSectionNav({
   intercompanyAvailable: boolean;
   active:
     | "company"
+    | "pdf"
     | "users"
     | "entries"
     | "emails"
@@ -23,6 +24,9 @@ export function SettingsSectionNav({
     <nav className="settingsSectionNav" aria-label="Paramètres">
       <Link className={active === "company" ? "isActive" : undefined} href="/settings/company">
         Société
+      </Link>
+      <Link className={active === "pdf" ? "isActive" : undefined} href="/settings/pdf">
+        PDF
       </Link>
       {canManageUsers && (
         <Link className={active === "users" ? "isActive" : undefined} href="/settings/users">

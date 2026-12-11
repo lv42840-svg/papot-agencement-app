@@ -23,6 +23,9 @@ export function createCompanyProfileRepository(): CompanyProfileRepository {
     async load() {
       return (await initialize()).load();
     },
+    async setPdfTypography(typography) {
+      return (await initialize()).setPdfTypography(typography);
+    },
     async replace(profile) {
       return (await initialize()).replace(profile);
     },

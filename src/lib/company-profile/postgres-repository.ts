@@ -30,12 +30,31 @@ export function createPostgresCompanyProfileRepository(
           `
             UPDATE papot_company_profile
             SET version = version + 1,
-                payload = $1,
+                payload = ($1::jsonb - 'pdfTypography') ||
+                          CASE WHEN payload ? 'pdfTypography'
+                          THEN jsonb_build_object('pdfTypography', payload->'pdfTypography')
+                          ELSE '{}'::jsonb END,
                 updated_at = NOW()
             WHERE scope = 'global'
             RETURNING payload
           `,
           [parsed],
+        );
+        const row = result.rows[0];
+        if (!row) throw new Error("COMPANY_PROFILE_STORAGE_NOT_INITIALIZED");
+        return parseCompanyProfile(row.payload);
+      }, pool);
+    },
+    async setPdfTypography(typography) {
+      return withServerDbTransaction(async (client) => {
+        const result = await client.query<CompanyProfileRow>(
+          `UPDATE papot_company_profile
+           SET version = version + 1,
+               payload = jsonb_set(payload, '{pdfTypography}', $1::jsonb),
+               updated_at = NOW()
+           WHERE scope = 'global'
+           RETURNING payload`,
+          [typography],
         );
         const row = result.rows[0];
         if (!row) throw new Error("COMPANY_PROFILE_STORAGE_NOT_INITIALIZED");

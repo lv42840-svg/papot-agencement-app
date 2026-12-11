@@ -1,3 +1,4 @@
+import { defaultPdfTypography, pdfTypographyFontNames } from "../documents/pdf-typography";
 import { cloneZipEntryWithData, readZipArchive, writeZipArchive } from "../documents/zip-archive";
 import type { QuoteDocumentData, QuoteDocumentItem, QuoteWordV2ScalarData } from "./document-data";
 import type { QuoteRichTextRunStyle } from "./model";
@@ -48,6 +49,7 @@ type ParagraphOptions = {
   italic?: boolean;
   keepNext?: boolean;
   fontSizePx?: number;
+  fontName?: string;
 };
 
 function escapeXmlText(value: string): string {
@@ -193,6 +195,8 @@ function runProperties(style: QuoteRichTextRunStyle | null, defaults: ParagraphO
   const italic = style ? style.italic : (defaults.italic ?? false);
   const fontSizePx = style?.fontSizePx ?? defaults.fontSizePx ?? null;
 
+  if (defaults.fontName)
+    properties.push(`<w:rFonts w:ascii="${defaults.fontName}" w:hAnsi="${defaults.fontName}"/>`);
   if (bold) properties.push("<w:b/>");
   if (italic) properties.push("<w:i/>");
   if (style?.underline) properties.push('<w:u w:val="single"/>');
@@ -311,7 +315,6 @@ function findOpeningTagStart(xml: string, tagName: string, beforeIndex: number):
 const QUOTE_TABLE_WIDTHS = [850, 4933, 1134, 1417, 1077, 1587] as const;
 const QUOTE_TABLE_TOTAL_WIDTH = QUOTE_TABLE_WIDTHS.reduce((sum, width) => sum + width, 0);
 const FINANCIAL_TABLE_WIDTHS = [6314, 4572] as const;
-const QUOTE_BODY_FONT_SIZE_PX = 13;
 const SEPARATE_TABLES =
   '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="40" w:lineRule="exact"/></w:pPr></w:p>';
 const FINANCIAL_TOTALS_WIDTHS = [2900, 1672] as const;
@@ -729,7 +732,10 @@ function bodyRowXml(
   anchorRow: string,
   templateCells: readonly string[],
   item: QuoteDocumentItem,
-  options: { bottomBorder?: boolean } = {},
+  options: {
+    bottomBorder?: boolean;
+    typography?: QuoteDocumentData["company"]["pdfTypography"];
+  } = {},
 ): string {
   const rowProperties = anchorRow.match(/<w:trPr>[\s\S]*?<\/w:trPr>/)?.[0] ?? "";
   const cells = Array.from({ length: 6 }, (_, index) => templateCells[index]);
@@ -737,7 +743,10 @@ function bodyRowXml(
 
   const isHeading = item.kind === "SECTION" || item.kind === "SUBSECTION";
   const headingFontSize = item.kind === "SECTION" ? 15 : 14;
-  const rowFontSize = isHeading ? headingFontSize : QUOTE_BODY_FONT_SIZE_PX;
+  const typography = options.typography ?? defaultPdfTypography;
+  const rowFontSize = isHeading ? headingFontSize : (typography.lineSizePt * 4) / 3;
+  const fontName =
+    !isHeading && options.typography ? pdfTypographyFontNames[typography.family] : undefined;
   const headingFill =
     item.kind === "SECTION" ? "E9E2F7" : item.kind === "SUBSECTION" ? "F5F1FB" : undefined;
   const cellOptions: CellRenderOptions = { ...options, fill: headingFill };
@@ -745,12 +754,14 @@ function bodyRowXml(
     align: "left",
     bold: isHeading,
     fontSizePx: rowFontSize,
+    fontName,
     keepNext: isHeading,
   });
   const descriptionParagraph = paragraphXml(
     itemWordRuns(item, {
       bold: isHeading,
       fontSizePx: rowFontSize,
+      fontName,
       keepNext: isHeading,
     }),
     { keepNext: isHeading },
@@ -772,6 +783,7 @@ function bodyRowXml(
         ? plainParagraphXml(formatQuantity(item.quantity ?? 0), {
             align: "right",
             fontSizePx: rowFontSize,
+            fontName,
           })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[2] },
@@ -782,6 +794,7 @@ function bodyRowXml(
         ? plainParagraphXml(formatMoneyEuros(item.unitPriceHt), {
             align: "right",
             fontSizePx: rowFontSize,
+            fontName,
           })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[3] },
@@ -792,6 +805,7 @@ function bodyRowXml(
         ? plainParagraphXml(formatVat(item.vatRatePercent), {
             align: "center",
             fontSizePx: rowFontSize,
+            fontName,
           })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[4] },
@@ -803,6 +817,7 @@ function bodyRowXml(
             align: "right",
             bold: isHeading,
             fontSizePx: rowFontSize,
+            fontName,
           })
         : plainParagraphXml(""),
       { ...cellOptions, width: QUOTE_TABLE_WIDTHS[5] },
@@ -869,7 +884,9 @@ export function replaceQuoteBodyAnchor(documentXml: string, document: QuoteDocum
   const visibleIds = visibleBodyItemIds(document.items);
   const rows = document.items
     .filter((item) => visibleIds.has(item.id))
-    .map((item) => bodyRowXml(anchorRow, templateCells, item))
+    .map((item) =>
+      bodyRowXml(anchorRow, templateCells, item, { typography: document.company?.pdfTypography }),
+    )
     .join("");
 
   return `${documentXml.slice(0, rowStart)}${rows}${documentXml.slice(rowEnd)}`;
@@ -934,7 +951,12 @@ export function replaceQuoteOptionsAnchor(
       (item) => item.scope === "PENDING_OPTION" && item.optionId === option.id,
     );
     for (const item of optionItems) {
-      rows.push(bodyRowXml(anchorRow, templateCells, item, { bottomBorder: true }));
+      rows.push(
+        bodyRowXml(anchorRow, templateCells, item, {
+          bottomBorder: true,
+          typography: document.company?.pdfTypography,
+        }),
+      );
     }
   }
 

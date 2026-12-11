@@ -349,7 +349,16 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
     const lineId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const market = {
       ...source,
-      lines: [{ lineId, description: "Claustra test", amountHtCents: 100000, vatRatePercent: 20 }],
+      lines: [
+        {
+          lineId,
+          description: "Claustra test",
+          amountHtCents: 100000,
+          vatRatePercent: 20,
+          quantity: 1,
+          unit: "ens",
+        },
+      ],
     };
     let payload = empty();
     function issueProgress(
@@ -391,11 +400,32 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
       second.documentLines.find((line) => line.origin === "QUOTE")?.cumulativeProgressPercent,
     ).toBe(70);
     expect(second.amountHtCents).toBe(45000);
+    expect(
+      second.documentLines.find((line) => line.origin === "QUOTE")?.progressDisplay,
+    ).toMatchObject({
+      plannedQuantity: 1,
+      plannedUnit: "ens",
+      billedHtPercent: 45,
+      equivalentBilledQuantity: 0.45,
+      contractUnitPriceCents: 100000,
+    });
+    expect(second.marketDisplay).toMatchObject({
+      situationNumber: 2,
+      contractHtCents: 100000,
+      previouslyBilledHtCents: 25000,
+      remainingHtCents: 30000,
+    });
     const pdf = Buffer.from(generateNativeInvoicePdf(second)).toString("latin1");
     expect(pdf).toContain("Avancement cumulé : 70 %");
     expect(pdf).toContain("Situation du jour HT");
     expect(pdf).toContain("CONDITIONS GÉNÉRALES DE VENTE");
     expect(pdf).toContain("450,00 EUR");
+    expect(pdf).toContain("QTÉ PRÉVUE");
+    expect(pdf).toContain("QTÉ FACT.");
+    expect(pdf).toContain("45 %");
+    expect(pdf).toContain("0,45 ens");
+    expect(pdf).toContain("1000,00 EUR");
+    expect(pdf).toContain("Reste à facturer HT");
     const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
     if (dir) {
       mkdirSync(dir, { recursive: true });
@@ -682,5 +712,118 @@ describe("numérotation légale PAPOT sans liaison d'émission Pennylane", () =>
 
   it("garde les compteurs vides avant la première émission", () => {
     expect(emptyNativeInvoiceLedger()).toEqual({ lastOrdinal: 0, invoices: [] });
+  });
+});
+
+describe("présentation commune des trois factures", () => {
+  it("fige le pourcentage réel de l’acompte et le reste HT/TTC, sans remapper ses montants", () => {
+    const market = {
+      ...source,
+      contractHtCents: 2_312_551,
+      contractTaxGroups: [{ ratePercent: 20, baseHtCents: 2_312_551 }],
+    };
+    const draft = createBillingDraft(
+      empty(),
+      market,
+      {
+        requestId: crypto.randomUUID(),
+        type: "DEPOSIT",
+        cumulativePercent: 30,
+      },
+      "Nadia",
+      new Date("2026-11-19T09:00:00Z"),
+    );
+    const approved = approveBillingDraft(
+      { ...empty(), drafts: [draft] },
+      draft.id,
+      draft.updatedAt,
+      "Nadia",
+      new Date("2026-11-19T10:00:00Z"),
+    );
+    const profile = { ...company, pdfTypography: { family: "serif" as const, lineSizePt: 11 } };
+    const record = issueNativeInvoice(
+      { ...empty(), drafts: [approved] },
+      prepare(approved.id, approved.updatedAt),
+      profile,
+      client,
+      "Nadia",
+      new Date("2026-11-20T12:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0]!;
+    expect(record.totalTtcCents).toBe(832518);
+    expect(record.marketDisplay).toMatchObject({
+      depositPercent: 30,
+      depositPercentBasis: "TTC",
+      contractTtcCents: 2775061,
+      remainingTtcCents: 1942543,
+      remainingHtCents: 1618786,
+    });
+    profile.pdfTypography.lineSizePt = 9;
+    expect(record.pdfTypography).toEqual({ family: "serif", lineSizePt: 11 });
+    const pdf = Buffer.from(generateNativeInvoicePdf(record, { testOnly: true }));
+    const text = pdf.toString("latin1");
+    expect(text).toContain("Facture d'acompte");
+    expect(text).toContain("Acompte sur devis DE-2026-48");
+    expect(text).toContain("30 %");
+    expect(text).toContain("27750,61 EUR TTC");
+    expect(text).toContain("19425,43 EUR");
+    expect(text).not.toContain("QTÉ FACT.");
+    expect(text).toContain("/BaseFont /Times-Roman");
+    expect(text).toContain("/F1 11 Tf");
+    const dir = process.env.PAPOT_PDF_ARTIFACT_DIR?.trim();
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "acompte-papot-apercu.pdf"),
+        generateNativeInvoicePdf(record, {
+          testOnly: true,
+          typography: { family: "sans", lineSizePt: 10 },
+        }),
+      );
+    }
+  });
+
+  it("ne donne pas de reste client si un dossier précédent n’est pas confirmé comme émis", () => {
+    const previous = createBillingDraft(
+      empty(),
+      source,
+      {
+        requestId: crypto.randomUUID(),
+        type: "DEPOSIT",
+        cumulativePercent: 10,
+      },
+      "Nadia",
+      new Date("2026-11-19T08:00:00Z"),
+    );
+    const pending = { ...empty(), drafts: [previous] };
+    const draft = createBillingDraft(
+      pending,
+      source,
+      {
+        requestId: crypto.randomUUID(),
+        type: "DEPOSIT",
+        amountHtCents: 24000,
+      },
+      "Nadia",
+      new Date("2026-11-19T09:00:00Z"),
+    );
+    const approved = approveBillingDraft(
+      { ...pending, drafts: [...pending.drafts, draft] },
+      draft.id,
+      draft.updatedAt,
+      "Nadia",
+      new Date("2026-11-19T10:00:00Z"),
+    );
+    const record = issueNativeInvoice(
+      { ...pending, drafts: [...pending.drafts, approved] },
+      prepare(approved.id, approved.updatedAt),
+      company,
+      client,
+      "Nadia",
+      new Date("2026-11-20T12:00:00Z"),
+    ).nativeInvoiceLedger!.invoices[0]!;
+    expect(record.marketDisplay).toEqual({ contractHtCents: 100000, contractTtcCents: 120000 });
+    const pdf = Buffer.from(generateNativeInvoicePdf(record)).toString("latin1");
+    expect(pdf).not.toContain("Reste à facturer");
+    expect(pdf).not.toContain("du montant du marché");
   });
 });
