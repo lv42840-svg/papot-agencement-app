@@ -298,7 +298,7 @@ export function ChantierQuoteDisbursement({
   clientName,
 }: {
   quote: NativeQuoteRecord;
-  clientName: string;
+  clientName: string | null;
 }) {
   const titleId = useId();
   const [mode, setMode] = useState<"TOTAL" | "LINES" | null>(null);
