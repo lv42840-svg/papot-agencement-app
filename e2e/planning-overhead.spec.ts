@@ -18,11 +18,9 @@ test("Grand planning : une ligne Frais généraux / SAV réservant la capacité"
   });
   expect([200, 409]).toContain(bootstrap.status());
 
-  await page.goto("/login");
-  await page.getByLabel("Identifiant").fill(account.username);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // Ce test vérifie le planning, pas la page de destination après connexion.
+  const login = await page.request.post("/api/auth/login", { data: account });
+  expect(login.ok(), await login.text()).toBe(true);
   await page.goto("/planning");
 
   const row = page.getByRole("row").filter({

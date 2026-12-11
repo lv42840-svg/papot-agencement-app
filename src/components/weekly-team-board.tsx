@@ -210,12 +210,11 @@ export function WeeklyTeamBoard({ week }: { week: string }) {
   const next = adjacentWeek(week, 1);
   const period = weekDateRangeLabel(week);
   const totalPeople = data?.people.length ?? 0;
+  const printStart = data?.dates[0];
+  const printEnd = data?.dates.at(-1);
 
   return (
     <div className="weeklyBoard">
-      <div className="weeklyBoardPrintWeek" aria-hidden="true">
-        S{week.slice(-2)} · {week.slice(0, 4)}
-      </div>
       <div className="weeklyBoardTop">
         <div>
           <p className="eyebrow">PLANNING · ÉQUIPE</p>
@@ -359,6 +358,14 @@ export function WeeklyTeamBoard({ week }: { week: string }) {
           <div className="weeklyBoardTableScroll">
             <table className="weeklyBoardTable">
               <thead>
+                {printStart && printEnd ? (
+                  <tr className="weeklyBoardPrintWeek">
+                    <th colSpan={data.dates.length + 1}>
+                      S{week.slice(-2)} · Du {printStart.split("-").reverse().join("/")} au{" "}
+                      {printEnd.split("-").reverse().join("/")}
+                    </th>
+                  </tr>
+                ) : null}
                 <tr>
                   <th scope="col" className="weeklyBoardNameHead">
                     Personnel
@@ -976,7 +983,7 @@ export function WeeklyTeamBoard({ week }: { week: string }) {
           vertical-align: top;
           min-height: 80px;
         }
-        /* Paper version: just the ISO week and the five-day people grid. */
+        /* Print the dates with the table headings so they repeat on continuation pages. */
         .weeklyBoardPrintWeek {
           display: none;
         }
@@ -1005,10 +1012,13 @@ export function WeeklyTeamBoard({ week }: { week: string }) {
             -webkit-print-color-adjust: exact !important;
           }
           .weeklyBoardPrintWeek {
-            display: block !important;
+            display: table-row !important;
+          }
+          .weeklyBoardTable .weeklyBoardPrintWeek th {
+            padding: 2mm 3px !important;
+            text-align: left !important;
             font-size: 10pt !important;
             font-weight: 750 !important;
-            margin: 0 0 3mm !important;
             line-height: 1.1 !important;
           }
           .weeklyBoardTop,

@@ -231,6 +231,43 @@ describe("quote Word V2 filled DOCX", () => {
     expect(xml).toContain("NUMPAGES");
   });
 
+  it("sépare le bloc options, répète ses colonnes et distingue les totaux du net à payer", () => {
+    const document = makeDocument();
+    document.pendingOptions.push({
+      id: "seconde-option",
+      label: "Option finition",
+      totalHtCents: 5000,
+      totalVatCents: 500,
+      totalTtcCents: 5500,
+    });
+    const money = (euros: number) =>
+      new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(euros);
+    const xml = allWordXml(renderQuoteWordV2FilledDocx(readFileSync(templatePath), document));
+    const text = xmlText(xml);
+    const optionsStart = xml.indexOf("OPTIONS NON COMPRISES DANS LE TOTAL DU DEVIS");
+    const optionsBody = xml.slice(optionsStart, xml.indexOf("Option eclairage", optionsStart));
+    expect(xml.slice(optionsStart - 400, optionsStart)).toContain(
+      '<w:spacing w:before="280" w:after="100"/>',
+    );
+    expect(optionsBody).toContain("<w:tblHeader");
+    expect(xmlText(optionsBody)).toContain("DÉSIGNATION");
+    expect(xmlText(optionsBody)).toContain("TOTAL HT");
+    expect(text).toContain(`NET À PAYER${money(1750)}`);
+    expect(text).toContain(`Total options HT (en sus)${money(350)}`);
+    expect(text).toContain(`Total options TTC (en sus)${money(415)}`);
+    expect(text).toContain(`Acompte de 30 % à la signature : ${money(525)} TTC`);
+  });
+
+  it("n’ajoute aucun total ni aucun espace options s’il n’y a pas d’option proposée", () => {
+    const document = makeDocument();
+    document.pendingOptions = [];
+    document.items = document.items.filter((item) => item.scope !== "PENDING_OPTION");
+    const xml = allWordXml(renderQuoteWordV2FilledDocx(readFileSync(templatePath), document));
+    expect(xml).not.toContain("OPTIONS NON COMPRISES DANS LE TOTAL DU DEVIS");
+    expect(xml).not.toContain('w:before="280" w:after="100"');
+    expect(xml).not.toContain("Total options");
+  });
+
   it.each(["30 jours", "45 jours fin de mois"])(
     "conserve le délai %s et actualise seulement les CGDV entreprise",
     (terms) => {
