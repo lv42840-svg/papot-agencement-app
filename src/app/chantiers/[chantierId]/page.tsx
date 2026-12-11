@@ -16,6 +16,7 @@ export default async function ChantierPage({
     <DesktopAppShell>
       <ChantierWorkspace
         chantierId={chantierId}
+        canViewQuoteDisbursement={user.canManagePermissions}
         canViewIntercompany={sharedIntercompanyAvailable() && (await canViewIntercompany(user))}
       />
     </DesktopAppShell>
