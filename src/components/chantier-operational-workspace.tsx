@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ChantierTechnicalDocuments } from "./chantier-technical-documents";
 import { ChantierQuoteDisbursement } from "@/components/chantier-quote-disbursement";
 import {
   BE_STATUS_LABELS,
@@ -527,6 +528,12 @@ function BeRow({ chantier, item, busy, canModify, mutate }: CoreProps & { item: 
         ))}
       </select>
       <StatusPill value={BE_STATUS_LABELS[item.status]} done={item.status === "VALIDATED"} />
+      <ChantierTechnicalDocuments
+        target={{ chantierId: chantier.id, space: "be", itemId: item.id }}
+        itemName={item.name}
+        initialDocuments={item.documents ?? []}
+        canModify={canModify}
+      />
     </div>
   );
 }
@@ -631,6 +638,12 @@ function WorkshopRow({
         ))}
       </select>
       <StatusPill value={WORKSHOP_STATUS_LABELS[item.status]} done={item.status === "DONE"} />
+      <ChantierTechnicalDocuments
+        target={{ chantierId: chantier.id, space: "workshop", itemId: item.id }}
+        itemName={item.name}
+        initialDocuments={item.documents ?? []}
+        canModify={canModify}
+      />
     </div>
   );
 }

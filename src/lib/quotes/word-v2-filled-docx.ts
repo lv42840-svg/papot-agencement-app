@@ -17,6 +17,7 @@ import {
   renderQuoteWordV2Deposit,
   renderQuoteWordV2Layout,
   renderQuoteWordV2Options,
+  renderQuoteWordV2OptionsTotals,
   renderQuoteWordV2PaymentTerms,
   renderQuoteWordV2Scalars,
 } from "./word-v2-renderer";
@@ -135,6 +136,7 @@ function renderQuoteWordV2Core(
   rendered = renderQuoteWordV2PaymentTerms(rendered, document);
   rendered = renderQuoteWordV2CustomerDiscount(rendered, document);
   rendered = renderQuoteWordV2Deposit(rendered, document.totals.totalTtcCents);
+  rendered = renderQuoteWordV2OptionsTotals(rendered, document);
   rendered = renderQuoteWordV2Scalars(rendered, buildQuoteWordV2ScalarData(document));
   rendered = renderQuoteWordV2Body(rendered, document);
   rendered = renderQuoteWordV2Options(rendered, document);

@@ -15,9 +15,12 @@ const api = readFileSync(
 );
 
 describe("compact weekly print and independent personnel visibility", () => {
-  it("prints only a small week number, not the dashboard header or chantier summary", () => {
+  it("prints the week dates in the repeated table heading, not the dashboard or summary", () => {
     expect(board).toContain('className="weeklyBoardPrintWeek"');
-    expect(board).toContain("S{week.slice(-2)} · {week.slice(0, 4)}");
+    expect(board).toMatch(/<thead>\s*\{printStart && printEnd/);
+    expect(board).toContain("const printStart = data?.dates[0]");
+    expect(board).toContain("const printEnd = data?.dates.at(-1)");
+    expect(board).toContain("S{week.slice(-2)} · Du");
     expect(board).toContain("window.print()");
     const printRules = board.slice(board.indexOf("@media print"));
     expect(printRules).toContain(".weeklyBoardTop,");
@@ -25,6 +28,8 @@ describe("compact weekly print and independent personnel visibility", () => {
     expect(printRules).toContain(".weeklyBoardTabs,");
     expect(printRules).toContain("display: none !important");
     expect(printRules).toContain(".weeklyBoardPrintWeek {");
+    expect(printRules).toContain("display: table-row !important");
+    expect(printRules).toContain("display: table-header-group !important");
     expect(printRules).toContain("font-size: 10pt !important");
   });
 
