@@ -187,3 +187,154 @@ describe("quote component check", () => {
     });
   });
 });
+
+describe("déboursé interne imprimable", () => {
+  it("détaille uniquement le marché et les options retenues en vrais coûts, avec les ajustements imputés", () => {
+    const sectionId = "11111111-2222-4333-8444-555555555555";
+    const main = line(
+      "11111111-2222-4333-8444-555555555556",
+      2,
+      [
+        component("11111111-2222-4333-8444-555555555557", "Panneau", "m²", 3),
+        component("11111111-2222-4333-8444-555555555558", "Pose", "h", 1, "POSE"),
+      ],
+      sectionId,
+    );
+    const retained = line("11111111-2222-4333-8444-555555555559", 1, [
+      component("11111111-2222-4333-8444-555555555560", "Quincaillerie", "u", 2),
+    ]);
+    const pending = line("11111111-2222-4333-8444-555555555561", 50, []);
+    const rejected = line("11111111-2222-4333-8444-555555555562", 75, []);
+    const items: QuoteItem[] = [
+      { id: sectionId, kind: "SECTION", parentId: null, title: "Accueil" },
+      main,
+      retained,
+      pending,
+      rejected,
+    ];
+    const config = createEmptyQuotePricingConfig();
+    config.options = [
+      {
+        id: "11111111-2222-4333-8444-555555555563",
+        targetKind: "LINE",
+        targetItemId: retained.id,
+        label: "Option réalisée",
+        status: "RETAINED",
+      },
+      {
+        id: "11111111-2222-4333-8444-555555555564",
+        targetKind: "LINE",
+        targetItemId: pending.id,
+        label: "En attente",
+        status: "PENDING",
+      },
+      {
+        id: "11111111-2222-4333-8444-555555555565",
+        targetKind: "LINE",
+        targetItemId: rejected.id,
+        label: "Refusée",
+        status: "REJECTED",
+      },
+    ];
+    config.adjustments = [
+      {
+        id: "11111111-2222-4333-8444-555555555566",
+        label: "Pose complémentaire",
+        kind: "POSE_HOURS",
+        active: true,
+        applyToOptions: false,
+        marginTreatment: "PASS_THROUGH",
+        hours: 2,
+        hourlyCostCents: 1500,
+      },
+    ];
+    config.customerDiscount = { kind: "AMOUNT", amountCents: 500 };
+    const view = calculateQuoteComponentCheck(items, config);
+    expect(view.totalCostCents).toBe(13000);
+    expect(view.knownLinesCostCents).toBe(13000);
+    expect(view.knownAdjustmentCostCents).toBe(3000);
+    expect(view.plannedHours.pose).toBe(4);
+    expect(view.lines.map((l) => l.id)).toEqual([main.id, retained.id]);
+    expect(view.lines[0]).toMatchObject({
+      number: "1.1",
+      parentLabel: "Accueil",
+      baseCostCents: 8000,
+      totalCostCents: 11000,
+      poseAdjustmentHours: 2,
+    });
+    expect(view.lines[1]).toMatchObject({
+      retainedOptionLabel: "Option réalisée",
+      totalCostCents: 2000,
+    });
+    expect(view).toMatchObject({
+      retainedLineCount: 1,
+      pendingLineCount: 1,
+      rejectedLineCount: 1,
+      missingCostCount: 0,
+      unallocated: [],
+    });
+    const json = JSON.stringify(view);
+    expect(json).not.toMatch(
+      /saleCents|unitPriceCents|marginPercent|customerDiscount|En attente|Refusée/,
+    );
+  });
+
+  it("ne transforme ni les coûts manquants ni l’hôtel non imputé en coûts nuls", () => {
+    const known = line("11111111-2222-4333-8444-555555555567", 2, [
+      component("11111111-2222-4333-8444-555555555568", "Panneau", "m²", 3),
+    ]);
+    const missing = line("11111111-2222-4333-8444-555555555569", 1, []);
+    const config = createEmptyQuotePricingConfig();
+    config.adjustments = [
+      {
+        id: "11111111-2222-4333-8444-555555555570",
+        label: "Hôtel",
+        kind: "HOTEL",
+        active: true,
+        applyToOptions: false,
+        marginTreatment: "PASS_THROUGH",
+        nights: 2,
+        pricePerNightCents: 8000,
+      },
+    ];
+    const view = calculateQuoteComponentCheck([known, missing], config);
+    expect(view.totalCostCents).toBeNull();
+    expect(view.knownLinesCostCents).toBe(6000);
+    expect(view.missingCostCount).toBe(1);
+    expect(view.lines[1]?.totalCostCents).toBeNull();
+    expect(view.unallocated).toMatchObject([{ label: "Hôtel", knownCostCents: 16000 }]);
+  });
+});
+
+it("multiplies each component by the ouvrage quantity and retains purchase prices, not marked-up prices", () => {
+  const quoteLine: QuoteLine = {
+    id: "ventouses",
+    kind: "LINE",
+    description: "Ventouses",
+    quantity: 3,
+    unit: "u",
+    parentId: null,
+    quantityFormula: null,
+    unitPriceCents: 32_700,
+    components: [
+      {
+        ...component("pose", "Heure pose", "h", 1, "POSE"),
+        costPriceCents: 3_800,
+        unitPriceCents: 6_700,
+      },
+      { ...component("achat", "Ventouse", "u", 1), costPriceCents: 18_455, unitPriceCents: 26_000 },
+    ],
+  };
+  const report = calculateQuoteComponentCheck([quoteLine], createEmptyQuotePricingConfig());
+  expect(report.lines[0]?.components).toMatchObject([
+    { name: "Heure pose", quantity: 3, unitCostCents: 3_800, totalCostCents: 11_400 },
+    { name: "Ventouse", quantity: 3, unitCostCents: 18_455, totalCostCents: 55_365 },
+  ]);
+  expect(report.totalCostCents).toBe(66_765);
+  expect(report.rows.find((row) => row.name === "Ventouse")).toMatchObject({
+    plannedQuantity: 3,
+    plannedUnitCostCents: 18_455,
+    plannedCostCents: 55_365,
+  });
+  expect(JSON.stringify(report)).not.toMatch(/32700|26000|6700/);
+});
