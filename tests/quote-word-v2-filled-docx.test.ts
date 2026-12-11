@@ -299,7 +299,9 @@ it("keeps the fixed deposit, totals and signature in one unsplittable quote row"
   const document = makeDocument();
   document.totals.totalTtcCents = 896424;
   const entries = readZipArchive(renderQuoteWordV2FilledDocx(readFileSync(templatePath), document));
-  const xml = Buffer.from(entries.find((entry) => entry.name === "word/document.xml")!.data).toString("utf8");
+  const xml = Buffer.from(
+    entries.find((entry) => entry.name === "word/document.xml")!.data,
+  ).toString("utf8");
   const deposit = xml.indexOf("Acompte de 30 % à la signature");
   const start = xml.lastIndexOf("<w:tr>", deposit);
   expect(start).toBeGreaterThan(-1);
