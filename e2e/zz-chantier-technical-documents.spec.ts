@@ -46,8 +46,9 @@ test("dépose et affiche les PDF dans BE et Atelier sans mélanger les lignes", 
     db.exec("PRAGMA busy_timeout=5000");
     const saved = db
       .prepare("SELECT payload_json FROM local_business_snapshots WHERE resource_key = 'chantiers'")
-      .get();
-    const payload = JSON.parse(String(saved?.payload_json));
+      .get() as { payload_json: string } | undefined;
+    if (!saved) throw new Error("Missing isolated chantier fixture");
+    const payload = JSON.parse(saved.payload_json);
     const chantier = payload.chantiers.find((item: { id: string }) => item.id === chantierId);
     expect(chantier).toBeTruthy();
     const now = new Date().toISOString();
