@@ -153,6 +153,39 @@ describe("dépôt de pièces sur une ligne technique", () => {
     });
   });
 
+  it("sert uniquement les PDF intègres en aperçu, sur la ligne et avec les droits de lecture", async () => {
+    const pdf = "%PDF-1.7\nDonnées de test";
+    for (const scope of [ctx(), ctx("workshop", workshopId)]) {
+      const upload = await POST(uploadRequest("plan.PDF", pdf), scope);
+      expect(upload.status).toBe(201);
+      const id = (await upload.json()).documents[0].id;
+      const preview = new Request(`http://localhost/documents?documentId=${id}&preview=1`);
+      const result = await GET(preview, scope);
+      expect(result.headers.get("content-type")).toBe("application/pdf");
+      expect(result.headers.get("content-disposition")).toMatch(/^inline;/);
+      expect(result.headers.get("cache-control")).toBe("private, no-store");
+      expect(result.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await result.text()).toBe(pdf);
+      expect((await GET(preview, ctx("be", workshopId))).status).toBe(404);
+      mocks.authorize.mockRejectedValueOnce(new Error("AUTH_REQUIRED"));
+      expect((await GET(preview, scope)).status).toBe(401);
+      expect(mocks.authorize).toHaveBeenLastCalledWith("chantiers", "READ");
+    }
+    for (const [fileName, bytes] of [
+      ["faux.pdf", "pas un PDF"],
+      ["tableau.csv", pdf],
+    ]) {
+      const upload = await POST(uploadRequest(fileName, bytes), ctx());
+      expect(upload.status).toBe(201);
+      const id = (await upload.json()).documents.at(-1).id;
+      const request = new Request(`http://localhost/documents?documentId=${id}&preview=1`);
+      expect((await GET(request, ctx())).status).toBe(400);
+      expect((await GET(requestFor(id), ctx())).headers.get("content-type")).toBe(
+        "application/octet-stream",
+      );
+    }
+  });
+
   it("ne stocke rien sans droit ni sur un chantier archivé", async () => {
     mocks.authorize.mockRejectedValueOnce(new Error("MODULE_FORBIDDEN"));
     expect((await POST(uploadRequest("plan.pdf", "contenu"), ctx())).status).toBe(403);
