@@ -1,7 +1,7 @@
 "use client";
 
-import { Download, Paperclip } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Download, Eye, Paperclip, Upload } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   TECHNICAL_DOCUMENT_UPLOAD_BYTES,
   TECHNICAL_DOCUMENT_UPLOAD_COUNT,
@@ -36,6 +36,14 @@ export function ChantierTechnicalDocuments({
 }) {
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const pdfDialog = useRef<HTMLDialogElement>(null);
+  const previewRequest = useRef<AbortController | null>(null);
+  const previewUrl = useRef("");
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const [preview, setPreview] = useState<{ fileName: string; url: string } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const savingRef = useRef(false);
   const requestGeneration = useRef(0);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -43,6 +51,56 @@ export function ChantierTechnicalDocuments({
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const endpoint = `/api/desktop/chantiers/${target.chantierId}/technique/${target.space}/${target.itemId}/documents`;
+
+  useEffect(
+    () => () => {
+      previewRequest.current?.abort();
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (preview && !pdfDialog.current?.open) pdfDialog.current?.showModal();
+  }, [preview]);
+
+  function documentUrl(document: DocumentView) {
+    return `${endpoint}?documentId=${encodeURIComponent(document.id)}`;
+  }
+
+  async function openPdf(document: DocumentView) {
+    if (previewRequest.current) return;
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreviewing(true);
+    setError(null);
+    try {
+      const response = await fetch(`${documentUrl(document)}&preview=1`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok || response.headers.get("content-type") !== "application/pdf") {
+        throw new Error("PDF_PREVIEW_FAILED");
+      }
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      previewUrl.current = URL.createObjectURL(blob);
+      setPreview({ fileName: document.fileName, url: previewUrl.current });
+    } catch {
+      if (!controller.signal.aborted) {
+        setError("Impossible d’afficher ce PDF. Essaie de le télécharger.");
+      }
+    } finally {
+      if (!controller.signal.aborted) setPreviewing(false);
+      previewRequest.current = null;
+    }
+  }
+
+  function closePdf() {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = "";
+    setPreview(null);
+  }
 
   async function upload(files: File[]) {
     if (!canModify || savingRef.current || files.length === 0) return;
@@ -67,6 +125,7 @@ export function ChantierTechnicalDocuments({
       const data = (await response.json()) as { documents?: DocumentView[]; error?: string };
       if (!response.ok || !data.documents) throw new Error(data.error ?? "");
       setDocuments(data.documents);
+      if (detailsRef.current) detailsRef.current.open = true;
       setStatus(files.length === 1 ? "Fichier déposé." : `${files.length} fichiers déposés.`);
     } catch (cause) {
       const code = cause instanceof Error ? cause.message : "";
@@ -79,86 +138,131 @@ export function ChantierTechnicalDocuments({
   }
 
   return (
-    <details
-      className="chantierTechDocuments"
-      onToggle={(event) => {
-        if (!event.currentTarget.open || savingRef.current) return;
-        const generation = ++requestGeneration.current;
-        void fetch(endpoint, { cache: "no-store" })
-          .then(async (response) => {
-            if (!response.ok || savingRef.current) return;
-            const data = (await response.json()) as { documents?: DocumentView[] };
-            if (data.documents && generation === requestGeneration.current) {
-              setDocuments(data.documents);
-            }
-          })
-          .catch(() => undefined);
-      }}
-    >
-      <summary aria-label={`Fichiers de ${itemName}`} id={titleId}>
-        <Paperclip size={14} /> Fichiers
-        {documents.length > 0 ? <small>{documents.length}</small> : null}
-      </summary>
-      <section
-        aria-labelledby={titleId}
-        className="chantierTechDocumentBody"
-        onDragOver={(event) => {
-          if (Array.from(event.dataTransfer.types).includes("Files")) {
+    <div className="chantierTechDocuments">
+      {canModify ? (
+        <div
+          className={`chantierTechDropZone${dragging ? " isDragging" : ""}`}
+          onDragEnter={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes("Files")) return;
             event.preventDefault();
-          }
-        }}
-        onDrop={(event) => {
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
-          event.preventDefault();
-          void upload(Array.from(event.dataTransfer.files));
+            dragDepth.current += 1;
+            if (!savingRef.current) setDragging(true);
+          }}
+          onDragOver={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = savingRef.current ? "none" : "copy";
+          }}
+          onDragLeave={() => {
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (!dragDepth.current) setDragging(false);
+          }}
+          onDrop={(event) => {
+            if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            dragDepth.current = 0;
+            setDragging(false);
+            void upload(Array.from(event.dataTransfer.files));
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              void upload(files);
+            }}
+          />
+          <button
+            type="button"
+            aria-label={`Ajouter des fichiers à ${itemName}`}
+            disabled={saving}
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload size={15} aria-hidden="true" />
+            <span>
+              {saving ? "Dépôt en cours…" : "Glisser les fichiers ici ou cliquer pour les choisir"}
+            </span>
+          </button>
+        </div>
+      ) : null}
+      <details
+        ref={detailsRef}
+        onToggle={(event) => {
+          if (!event.currentTarget.open || savingRef.current) return;
+          const generation = ++requestGeneration.current;
+          void fetch(endpoint, { cache: "no-store" })
+            .then(async (response) => {
+              if (!response.ok || savingRef.current) return;
+              const data = (await response.json()) as { documents?: DocumentView[] };
+              if (data.documents && generation === requestGeneration.current) {
+                setDocuments(data.documents);
+              }
+            })
+            .catch(() => undefined);
         }}
       >
-        {canModify ? (
-          <div className="chantierTechDocumentUpload">
-            <input
-              ref={inputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = "";
-                void upload(files);
-              }}
-            />
-            <button type="button" disabled={saving} onClick={() => inputRef.current?.click()}>
-              {saving ? "Dépôt en cours…" : "Ajouter des fichiers"}
-            </button>
-            <small>Ou glisse-les ici. 10 fichiers et 50 Mo au total par dépôt.</small>
-          </div>
+        <summary aria-label={`Fichiers de ${itemName}`} id={titleId}>
+          <Paperclip size={14} aria-hidden="true" /> Fichiers
+          {documents.length > 0 ? <small>{documents.length}</small> : null}
+        </summary>
+        <section aria-labelledby={titleId} className="chantierTechDocumentBody">
+          {documents.length ? (
+            <ul>
+              {documents.map((document) => (
+                <li key={document.id}>
+                  {/\.pdf$/i.test(document.fileName) ? (
+                    <button
+                      type="button"
+                      className="chantierTechPdf"
+                      title={document.fileName}
+                      disabled={previewing}
+                      aria-label={`Afficher le PDF ${document.fileName}`}
+                      onClick={() => void openPdf(document)}
+                    >
+                      <Eye size={15} aria-hidden="true" /> <span>{document.fileName}</span>
+                    </button>
+                  ) : (
+                    <span title={document.fileName}>{document.fileName}</span>
+                  )}
+                  <a href={documentUrl(document)} aria-label={`Télécharger ${document.fileName}`}>
+                    <Download size={15} aria-hidden="true" /> Télécharger
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small>Aucun fichier sur cette ligne.</small>
+          )}
+        </section>
+      </details>
+      {status ? <p role="status">{status}</p> : null}
+      {previewing ? <p role="status">Ouverture du PDF…</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      <dialog ref={pdfDialog} onClose={closePdf} aria-label="Aperçu du PDF">
+        {preview ? (
+          <>
+            <header>
+              <strong>{preview.fileName}</strong>
+              <button type="button" onClick={() => pdfDialog.current?.close()}>
+                Fermer
+              </button>
+            </header>
+            <iframe src={preview.url} title={`PDF : ${preview.fileName}`} />
+          </>
         ) : null}
-        {documents.length ? (
-          <ul>
-            {documents.map((document) => (
-              <li key={document.id}>
-                <span title={document.fileName}>{document.fileName}</span>
-                <a
-                  href={`${endpoint}?documentId=${encodeURIComponent(document.id)}`}
-                  aria-label={`Télécharger ${document.fileName}`}
-                >
-                  <Download size={15} /> Télécharger
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <small>Aucun fichier sur cette ligne.</small>
-        )}
-        {status ? <p role="status">{status}</p> : null}
-        {error ? <p role="alert">{error}</p> : null}
-      </section>
+      </dialog>
       <style jsx>{`
         .chantierTechDocuments {
           grid-column: 1 / -1;
           min-width: 0;
         }
         summary,
-        .chantierTechDocumentUpload,
+        .chantierTechPdf,
         li,
         a {
           display: flex;
@@ -188,8 +292,64 @@ export function ChantierTechnicalDocuments({
           border: 1px solid #e8e3ed;
           border-radius: 8px;
         }
-        .chantierTechDocumentUpload {
-          flex-wrap: wrap;
+        .chantierTechDropZone {
+          margin-bottom: 4px;
+          border: 1px dashed #9c8bce;
+          border-radius: 8px;
+          background: #faf8fd;
+        }
+        .chantierTechDropZone.isDragging {
+          border-color: #6351bf;
+          background: #eae3fb;
+        }
+        .chantierTechDropZone button {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          width: 100%;
+          padding: 8px 10px;
+          border: 0;
+          background: transparent;
+          color: #51409d;
+          font: inherit;
+          font-size: 12px;
+          text-align: left;
+          cursor: pointer;
+        }
+        .chantierTechPdf {
+          min-width: 0;
+          padding: 0;
+          border: 0;
+          background: transparent;
+          color: #51409d;
+          font: inherit;
+          cursor: pointer;
+        }
+        .chantierTechPdf svg {
+          flex-shrink: 0;
+        }
+        dialog {
+          width: min(94vw, 1100px);
+          max-width: none;
+          padding: 12px;
+          border-radius: 9px;
+        }
+        dialog::backdrop {
+          background: rgb(0 0 0 / 55%);
+        }
+        header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 8px;
+          overflow-wrap: anywhere;
+        }
+        iframe {
+          display: block;
+          width: 100%;
+          height: 75dvh;
+          border: 0;
         }
         ul {
           display: grid;
@@ -209,6 +369,7 @@ export function ChantierTechnicalDocuments({
           white-space: nowrap;
         }
         li a {
+          flex-shrink: 0;
           color: #6351bf;
           font-weight: 700;
         }
@@ -220,6 +381,6 @@ export function ChantierTechnicalDocuments({
           color: #a1283a;
         }
       `}</style>
-    </details>
+    </div>
   );
 }

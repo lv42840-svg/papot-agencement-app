@@ -92,7 +92,9 @@ export async function GET(request: Request, { params }: RouteContext) {
     const target = technicalDocumentTargetSchema.parse(await params);
     const repository = createChantiersRepository(context);
     const item = findTechnicalDocumentItem(await repository.load(), target, "READ");
-    const id = new URL(request.url).searchParams.get("documentId");
+    const query = new URL(request.url).searchParams;
+    const id = query.get("documentId");
+    const preview = query.get("preview") === "1";
     if (id === null)
       return NextResponse.json(
         { documents: (item.documents ?? []).map(technicalDocumentView) },
@@ -106,6 +108,13 @@ export async function GET(request: Request, { params }: RouteContext) {
       document.sha256,
     );
     if (bytes.length !== document.sizeBytes) throw new Error("SERVER_FILE_INTEGRITY_MISMATCH");
+    if (
+      preview &&
+      (!/\.pdf$/i.test(document.fileName) ||
+        Buffer.from(bytes.subarray(0, 5)).toString("latin1") !== "%PDF-")
+    ) {
+      throw new Error("TECHNICAL_DOCUMENT_PREVIEW_UNSUPPORTED");
+    }
     const name = encodeURIComponent(document.fileName).replace(
       /[!'()*]/g,
       (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -113,8 +122,8 @@ export async function GET(request: Request, { params }: RouteContext) {
     return new NextResponse(new Uint8Array(bytes), {
       headers: {
         ...noStore,
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="document"; filename*=UTF-8''${name}`,
+        "Content-Type": preview ? "application/pdf" : "application/octet-stream",
+        "Content-Disposition": `${preview ? "inline" : "attachment"}; filename="document"; filename*=UTF-8''${name}`,
         "X-Content-Type-Options": "nosniff",
         "Content-Length": String(bytes.length),
       },
