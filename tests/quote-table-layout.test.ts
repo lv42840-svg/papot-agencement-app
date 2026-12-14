@@ -26,7 +26,9 @@ describe("quote table layout", () => {
 
   it("uses four arrow controls for quote lines and keeps component drag-and-drop", () => {
     expect(source).toContain('direction: "LEFT", label: "Sortir du titre", Icon: ArrowLeft');
-    expect(source).toContain('direction: "RIGHT", label: "Rattacher au titre précédent", Icon: ArrowRight');
+    expect(source).toContain(
+      'direction: "RIGHT", label: "Rattacher au titre précédent", Icon: ArrowRight',
+    );
     expect(source).toContain('direction: "UP", label: "Monter", Icon: ArrowUp');
     expect(source).toContain('direction: "DOWN", label: "Descendre", Icon: ArrowDown');
     const lineDragGuards = source.match(/draggable=\{\s*Boolean\(invoice\) &&/g);
