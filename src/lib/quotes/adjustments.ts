@@ -229,7 +229,7 @@ function linePoseProfile(line: QuoteLine): {
   };
 }
 
-function optionForLine(
+export function resolveQuoteLineOption(
   line: QuoteLine,
   itemById: ReadonlyMap<string, QuoteItem>,
   optionByTarget: ReadonlyMap<string, QuoteOption>,
@@ -546,7 +546,7 @@ export function calculateQuoteAdjustedPricing(
         components.length > 0 ? calculateQuoteOuvrageUnitCostCents(components) : null;
       const baseCostCents =
         unitCostCents === null ? null : lineAmountCents(line.quantity, unitCostCents);
-      const resolvedOption = optionForLine(line, itemById, optionByTarget);
+      const resolvedOption = resolveQuoteLineOption(line, itemById, optionByTarget);
       const poseProfile = linePoseProfile(line);
       return {
         line,

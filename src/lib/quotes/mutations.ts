@@ -19,7 +19,13 @@ import {
   type QuoteSection,
   type QuoteSubsection,
 } from "./model";
-import { reorderQuoteItems } from "./item-reorder";
+import {
+  quoteHeadingContains,
+  quoteItemBlockEnd,
+  quoteItemMoveDestination,
+  reorderQuoteItems,
+} from "./item-reorder";
+import { resolveQuoteLineOption } from "./adjustments";
 import {
   nativeQuoteRecordSchema,
   parseNativeQuotesPayload,
@@ -93,7 +99,14 @@ const moveLineMutationSchema = z.object({
   action: z.literal("moveLine"),
   quoteId: z.string().uuid(),
   lineId: z.string().uuid(),
-  direction: z.enum(["UP", "DOWN"]),
+  direction: z.enum(["UP", "DOWN", "LEFT", "RIGHT"]),
+});
+
+const moveItemByArrowMutationSchema = z.object({
+  action: z.literal("moveItemByArrow"),
+  quoteId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  direction: z.enum(["UP", "DOWN", "LEFT", "RIGHT"]),
 });
 
 const reorderItemMutationSchema = z.object({
@@ -161,6 +174,7 @@ export const quotesMutationSchema = z.discriminatedUnion("action", [
   upsertOuvrageMutationSchema,
   duplicateLineMutationSchema,
   moveLineMutationSchema,
+  moveItemByArrowMutationSchema,
   reorderItemMutationSchema,
   moveHeadingMutationSchema,
   duplicateHeadingMutationSchema,
@@ -282,8 +296,13 @@ function saveDraftItem(
 ): QuotesMutationResult {
   const quote = payload.quotes[quoteIndex];
   const items = [...quote.model.items];
-  if (existingIndex >= 0) items[existingIndex] = item;
-  else items.push(item);
+  if (existingIndex >= 0) {
+    items[existingIndex] = item;
+  } else {
+    const parentIndex =
+      item.parentId === null ? -1 : items.findIndex((entry) => entry.id === item.parentId);
+    items.splice(parentIndex < 0 ? items.length : quoteItemBlockEnd(items, parentIndex), 0, item);
+  }
 
   const timestamp = now.toISOString();
   const updated = nativeQuoteRecordSchema.parse({
@@ -352,25 +371,45 @@ function duplicateDraftLine(
 
 function moveDraftLine(
   payload: NativeQuotesPayload,
-  input: Extract<QuotesMutation, { action: "moveLine" }>,
+  input: Extract<QuotesMutation, { action: "moveLine" | "moveItemByArrow" }>,
   actor: QuotesActor,
   now: Date,
 ): QuotesMutationResult {
-  const { quoteIndex, quote, existingLine, existingIndex } = findDraftLine(
-    payload,
-    input.quoteId,
-    input.lineId,
-  );
-  if (!existingLine || existingIndex < 0) throw new Error("QUOTE_LINE_NOT_FOUND");
-
-  const targetIndex = input.direction === "UP" ? existingIndex - 1 : existingIndex + 1;
-  const target = quote.model.items[targetIndex];
-  if (!target || target.kind !== "LINE" || target.parentId !== existingLine.parentId) {
-    throw new Error("QUOTE_LINE_MOVE_BLOCKED");
+  const { quoteIndex, quote } = findDraftQuote(payload, input.quoteId);
+  const itemId = input.action === "moveLine" ? input.lineId : input.itemId;
+  const index = quote.model.items.findIndex((item) => item.id === itemId);
+  const item = quote.model.items[index];
+  if (!item || (input.action === "moveLine" && item.kind !== "LINE")) {
+    throw new Error(input.action === "moveLine" ? "QUOTE_LINE_NOT_FOUND" : "QUOTE_ITEM_NOT_FOUND");
   }
+  const destination = quoteItemMoveDestination(quote.model.items, index, input.direction);
+  if (!destination) throw new Error("QUOTE_LINE_MOVE_BLOCKED");
 
   const items = [...quote.model.items];
-  [items[existingIndex], items[targetIndex]] = [items[targetIndex], items[existingIndex]];
+  const count = quoteItemBlockEnd(items, index) - index;
+  const block = items.splice(index, count);
+  if (item.kind === "LINE" || item.kind === "COMMENT") {
+    block[0] = { ...item, parentId: destination.parentId };
+  }
+  items.splice(destination.index - (index < destination.index ? count : 0), 0, ...block);
+  if (
+    item.kind === "LINE" &&
+    destination.parentId !== item.parentId &&
+    quote.pricingConfig.options.length > 0
+  ) {
+    const byId = new Map(quote.model.items.map((entry) => [entry.id, entry]));
+    const options = new Map(
+      quote.pricingConfig.options.map((option) => [option.targetItemId, option]),
+    );
+    const before = resolveQuoteLineOption(item, byId, options);
+    const after = resolveQuoteLineOption(
+      { ...item, parentId: destination.parentId },
+      byId,
+      options,
+    );
+    if (before?.id !== after?.id) throw new Error("QUOTE_LINE_MOVE_OPTION_BLOCKED");
+  }
+
   const timestamp = now.toISOString();
   const updated = nativeQuoteRecordSchema.parse({
     ...quote,
@@ -401,26 +440,6 @@ function reorderDraftItem(
   return { payload, focusQuoteId: updated.id };
 }
 
-function headingBlockEnd(items: QuoteItem[], startIndex: number): number {
-  const heading = items[startIndex];
-  if (!heading || (heading.kind !== "SECTION" && heading.kind !== "SUBSECTION")) {
-    return startIndex + 1;
-  }
-
-  for (let index = startIndex + 1; index < items.length; index += 1) {
-    const candidate = items[index];
-    if (candidate.kind === "SECTION") return index;
-    if (
-      heading.kind === "SUBSECTION" &&
-      candidate.kind === "SUBSECTION" &&
-      candidate.parentId === heading.parentId
-    ) {
-      return index;
-    }
-  }
-  return items.length;
-}
-
 function deleteDraftItem(
   payload: NativeQuotesPayload,
   input: Extract<QuotesMutation, { action: "deleteItem" }>,
@@ -433,11 +452,15 @@ function deleteDraftItem(
 
   const item = quote.model.items[itemIndex];
 
-  const deleteEnd =
-    item.kind === "SECTION" || item.kind === "SUBSECTION"
-      ? headingBlockEnd(quote.model.items, itemIndex)
-      : itemIndex + 1;
-  const items = [...quote.model.items.slice(0, itemIndex), ...quote.model.items.slice(deleteEnd)];
+  const byId = new Map(quote.model.items.map((entry) => [entry.id, entry]));
+  const items = quote.model.items.filter(
+    (entry) =>
+      entry.id !== item.id &&
+      !(
+        (item.kind === "SECTION" || item.kind === "SUBSECTION") &&
+        quoteHeadingContains(entry, item, byId)
+      ),
+  );
   const timestamp = now.toISOString();
   const updated = nativeQuoteRecordSchema.parse({
     ...quote,
@@ -481,8 +504,11 @@ function duplicateDraftHeading(
     throw new Error("QUOTE_HEADING_NOT_FOUND");
   }
 
-  const currentEnd = headingBlockEnd(quote.model.items, currentIndex);
-  const sourceBlock = quote.model.items.slice(currentIndex, currentEnd);
+  const currentEnd = quoteItemBlockEnd(quote.model.items, currentIndex);
+  const byId = new Map(quote.model.items.map((item) => [item.id, item]));
+  const sourceBlock = quote.model.items.filter(
+    (item) => item.id === heading.id || quoteHeadingContains(item, heading, byId),
+  );
   const newIds = new Map(sourceBlock.map((item) => [item.id, globalThis.crypto.randomUUID()]));
   const duplicatedBlock: QuoteItem[] = sourceBlock.map((item) => {
     const id = newIds.get(item.id);
@@ -559,7 +585,7 @@ function moveDraftHeading(
   }
 
   const items = [...quote.model.items];
-  const currentEnd = headingBlockEnd(items, currentIndex);
+  const currentEnd = quoteItemBlockEnd(items, currentIndex);
   let reordered: QuoteItem[];
 
   if (input.direction === "UP") {
@@ -579,7 +605,7 @@ function moveDraftHeading(
         ? nextHeading?.kind === "SECTION"
         : nextHeading?.kind === "SUBSECTION" && nextHeading.parentId === heading.parentId;
     if (!isSibling || !nextHeading) throw new Error("QUOTE_HEADING_MOVE_BLOCKED");
-    const nextEnd = headingBlockEnd(items, nextIndex);
+    const nextEnd = quoteItemBlockEnd(items, nextIndex);
     reordered = [
       ...items.slice(0, currentIndex),
       ...items.slice(nextIndex, nextEnd),
@@ -856,7 +882,7 @@ export function applyQuotesMutation(
   if (input.action === "duplicateLine") {
     return duplicateDraftLine(payload, input, actor, now);
   }
-  if (input.action === "moveLine") {
+  if (input.action === "moveLine" || input.action === "moveItemByArrow") {
     return moveDraftLine(payload, input, actor, now);
   }
   if (input.action === "reorderItem") {

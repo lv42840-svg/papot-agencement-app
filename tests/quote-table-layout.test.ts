@@ -24,18 +24,22 @@ describe("quote table layout", () => {
     expect(source).toContain(".miniOptionButton");
   });
 
-  it("uses drag-and-drop instead of arrow movement controls", () => {
-    expect(source).not.toContain("ArrowUp");
-    expect(source).not.toContain("ArrowDown");
-    expect(source).not.toContain("Remonter l’ouvrage");
-    expect(source).not.toContain("Descendre l’ouvrage");
+  it("uses four arrow controls for quote lines and keeps component drag-and-drop", () => {
+    expect(source).toContain('direction: "LEFT", label: "Sortir du titre", Icon: ArrowLeft');
+    expect(source).toContain(
+      'direction: "RIGHT", label: "Rattacher au titre précédent", Icon: ArrowRight',
+    );
+    expect(source).toContain('direction: "UP", label: "Monter", Icon: ArrowUp');
+    expect(source).toContain('direction: "DOWN", label: "Descendre", Icon: ArrowDown');
+    const lineDragGuards = source.match(/draggable=\{\s*Boolean\(invoice\) &&/g);
+    expect(lineDragGuards).toHaveLength(3);
     expect(source).toContain("Glisser-déposer pour déplacer le composant");
   });
 
   it("uses the requested hierarchy font sizes", () => {
-    expect(source).toContain(".quoteHeadingRow.isSection > .quoteHeadingTitle");
+    expect(source).toContain(".quoteHeadingRow.isSection .quoteHeadingTitle");
     expect(source).toContain("font-size: 18px;");
-    expect(source).toContain(".quoteHeadingRow.isSubsection > .quoteHeadingTitle");
+    expect(source).toContain(".quoteHeadingRow.isSubsection .quoteHeadingTitle");
     expect(source).toContain("font-size: 15px;");
     expect(source).toContain(".quoteComponentRow");
     expect(source).toContain("font-size: 13px;");

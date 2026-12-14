@@ -2,38 +2,65 @@ import type { QuoteComment, QuoteItem, QuoteLine, QuoteSection, QuoteSubsection 
 
 export type QuoteItemPlacement = "BEFORE" | "AFTER" | "INSIDE";
 
-function sectionBlockEnd(items: QuoteItem[], startIndex: number): number {
-  for (let index = startIndex + 1; index < items.length; index += 1) {
-    if (items[index].kind === "SECTION") return index;
-  }
-  return items.length;
+export type QuoteLineDirection = "UP" | "DOWN" | "LEFT" | "RIGHT";
+
+function isHeading(item: QuoteItem | undefined): item is QuoteSection | QuoteSubsection {
+  return item?.kind === "SECTION" || item?.kind === "SUBSECTION";
 }
 
-function subsectionBlockEnd(items: QuoteItem[], startIndex: number): number {
-  const subsection = items[startIndex];
-  if (!subsection || subsection.kind !== "SUBSECTION") return startIndex + 1;
+export function quoteHeadingContains(
+  item: QuoteItem,
+  heading: QuoteSection | QuoteSubsection,
+  byId: ReadonlyMap<string, QuoteItem>,
+): boolean {
+  if (item.kind === "SECTION" || item.parentId === null) return false;
+  if (item.parentId === heading.id) return true;
+  const parent = byId.get(item.parentId);
+  return (
+    heading.kind === "SECTION" && parent?.kind === "SUBSECTION" && parent.parentId === heading.id
+  );
+}
 
-  let index = startIndex + 1;
-  while (index < items.length) {
+export function quoteItemBlockEnd(items: QuoteItem[], start: number): number {
+  const item = items[start];
+  if (!isHeading(item)) return start + 1;
+  const byId = new Map(items.map((entry) => [entry.id, entry]));
+  let end = start + 1;
+  while (end < items.length && quoteHeadingContains(items[end], item, byId)) end += 1;
+  return end;
+}
+
+export function quoteItemMoveDestination(
+  items: QuoteItem[],
+  lineIndex: number,
+  direction: QuoteLineDirection,
+): { index: number; parentId: string | null } | null {
+  const line = items[lineIndex];
+  if (!line) return null;
+  if (isHeading(line) && (direction === "LEFT" || direction === "RIGHT")) return null;
+  if (direction === "LEFT") {
+    const parentIndex = items.findIndex((item) => item.id === line.parentId);
+    const parent = items[parentIndex];
+    if (!isHeading(parent)) return null;
+    return { index: quoteItemBlockEnd(items, parentIndex), parentId: parent.parentId };
+  }
+  if (direction === "DOWN") {
+    const nextIndex = quoteItemBlockEnd(items, lineIndex);
+    const next = items[nextIndex];
+    if (!next || next.parentId !== line.parentId) return null;
+    return { index: quoteItemBlockEnd(items, nextIndex), parentId: line.parentId };
+  }
+  // Skip the contents of the preceding sibling heading, but not another
+  // sibling line or a boundary that would change the current indentation.
+  for (let index = lineIndex - 1; index >= 0; index -= 1) {
     const candidate = items[index];
-    if (
-      (candidate.kind === "LINE" || candidate.kind === "COMMENT") &&
-      candidate.parentId === subsection.id
-    ) {
-      index += 1;
-      continue;
-    }
-    break;
+    if (candidate.id === line.parentId) return null;
+    if (candidate.parentId !== line.parentId) continue;
+    if (quoteItemBlockEnd(items, index) !== lineIndex) return null;
+    if (direction === "UP") return { index, parentId: line.parentId };
+    return isHeading(candidate) ? { index: lineIndex, parentId: candidate.id } : null;
   }
-  return index;
-}
-
-function sourceBlockEnd(items: QuoteItem[], startIndex: number): number {
-  const item = items[startIndex];
-  if (!item) return startIndex + 1;
-  if (item.kind === "SECTION") return sectionBlockEnd(items, startIndex);
-  if (item.kind === "SUBSECTION") return subsectionBlockEnd(items, startIndex);
-  return startIndex + 1;
+  return null;
 }
 
 function isDraggableItem(
@@ -87,7 +114,7 @@ export function reorderQuoteItems(
   const target = sourceItems[targetIndex];
   if (!isDraggableItem(source)) throw new Error("QUOTE_ITEM_REORDER_BLOCKED");
 
-  const sourceEnd = sourceBlockEnd(sourceItems, sourceIndex);
+  const sourceEnd = quoteItemBlockEnd(sourceItems, sourceIndex);
   if (targetIndex >= sourceIndex && targetIndex < sourceEnd) {
     throw new Error("QUOTE_ITEM_REORDER_BLOCKED");
   }
@@ -130,22 +157,22 @@ export function reorderQuoteItems(
     insertionIndex =
       placement === "BEFORE"
         ? remainingTargetIndex
-        : sectionBlockEnd(remaining, remainingTargetIndex);
+        : quoteItemBlockEnd(remaining, remainingTargetIndex);
   } else if (source.kind === "SUBSECTION") {
     if (remainingTarget.kind === "SECTION") {
-      insertionIndex = sectionBlockEnd(remaining, remainingTargetIndex);
+      insertionIndex = quoteItemBlockEnd(remaining, remainingTargetIndex);
     } else if (remainingTarget.kind === "SUBSECTION") {
       insertionIndex =
         placement === "BEFORE"
           ? remainingTargetIndex
-          : subsectionBlockEnd(remaining, remainingTargetIndex);
+          : quoteItemBlockEnd(remaining, remainingTargetIndex);
     } else {
       throw new Error("QUOTE_ITEM_REORDER_BLOCKED");
     }
   } else if (remainingTarget.kind === "SECTION") {
-    insertionIndex = sectionBlockEnd(remaining, remainingTargetIndex);
+    insertionIndex = quoteItemBlockEnd(remaining, remainingTargetIndex);
   } else if (remainingTarget.kind === "SUBSECTION") {
-    insertionIndex = subsectionBlockEnd(remaining, remainingTargetIndex);
+    insertionIndex = quoteItemBlockEnd(remaining, remainingTargetIndex);
   } else if (remainingTarget.kind === "LINE" || remainingTarget.kind === "COMMENT") {
     insertionIndex = placement === "BEFORE" ? remainingTargetIndex : remainingTargetIndex + 1;
   } else {

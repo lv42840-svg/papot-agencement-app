@@ -157,6 +157,62 @@ describe("quote line reorder", () => {
     ).toThrow("QUOTE_LINE_MOVE_BLOCKED");
   });
 
+  it("keeps a detached ouvrage outside a title when the title is duplicated or deleted", () => {
+    const draft = createDraft();
+    const quoteId = draft.focusQuoteId;
+    const mutate = (payload: typeof draft.payload, data: Record<string, unknown>) =>
+      applyQuotesMutation(payload, quotesMutationSchema.parse({ ...data, quoteId }), actor).payload;
+    const headed = mutate(draft.payload, { action: "upsertSection", title: "Mobilier" });
+    const heading = headed.quotes[0].model.items[0];
+    const one = addOuvrage(headed, quoteId, heading.id, "Reste dans le titre");
+    const two = addOuvrage(one.payload, quoteId, heading.id, "Devient indépendant");
+    const line = two.payload.quotes[0].model.items[2];
+    const detached = mutate(two.payload, {
+      action: "moveLine",
+      lineId: line.id,
+      direction: "LEFT",
+    });
+    expect(detached.quotes[0].model.items[2]).toEqual({ ...line, parentId: null });
+
+    const duplicate = mutate(detached, { action: "duplicateHeading", itemId: heading.id });
+    expect(duplicate.quotes[0].model.items).toHaveLength(5);
+    expect(duplicate.quotes[0].model.items.at(-1)).toEqual({ ...line, parentId: null });
+    const deleted = mutate(detached, { action: "deleteItem", itemId: heading.id });
+    expect(deleted.quotes[0].model.items).toEqual([{ ...line, parentId: null }]);
+  });
+
+  it("refuses detaching an ouvrage if it would silently leave a quote option", () => {
+    const draft = createDraft();
+    const quoteId = draft.focusQuoteId;
+    const headingResult = applyQuotesMutation(
+      draft.payload,
+      quotesMutationSchema.parse({ action: "upsertSection", quoteId, title: "Option mobilier" }),
+      actor,
+    );
+    const heading = headingResult.payload.quotes[0].model.items[0];
+    const withLine = addOuvrage(headingResult.payload, quoteId, heading.id, "Ouvrage en option");
+    const quote = withLine.payload.quotes[0];
+    quote.pricingConfig.options.push({
+      id: "44444444-4444-4444-8444-444444444444",
+      targetItemId: heading.id,
+      targetKind: "SECTION",
+      status: "PENDING",
+      label: "Option mobilier",
+    });
+    expect(() =>
+      applyQuotesMutation(
+        withLine.payload,
+        quotesMutationSchema.parse({
+          action: "moveLine",
+          quoteId,
+          lineId: quote.model.items[1].id,
+          direction: "LEFT",
+        }),
+        actor,
+      ),
+    ).toThrow("QUOTE_LINE_MOVE_OPTION_BLOCKED");
+  });
+
   it("refuses reordering outside a draft", () => {
     const created = createDraft();
     const withSection = applyQuotesMutation(
