@@ -11,6 +11,10 @@ import {
   useState,
 } from "react";
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Check,
   ClipboardCopy,
   ClipboardPaste,
@@ -55,7 +59,11 @@ import {
 } from "@/lib/quotes/model";
 import { buildQuoteItemNumbers } from "@/lib/quotes/numbering";
 import { quoteItemTextStyleToCss } from "@/lib/quotes/presentation";
-import type { QuoteItemPlacement } from "@/lib/quotes/item-reorder";
+import {
+  quoteItemMoveDestination,
+  type QuoteItemPlacement,
+  type QuoteLineDirection,
+} from "@/lib/quotes/item-reorder";
 import {
   calculateQuoteMarginFromSalePrice,
   calculateQuoteSalePriceFromMarginCents,
@@ -303,6 +311,9 @@ function lineErrorLabel(code: string): string {
   if (code === "QUOTE_NOT_FOUND") return "Ce devis n’existe plus.";
   if (code === "QUOTE_NOT_EDITABLE") return "Seul un brouillon peut être modifié.";
   if (code === "QUOTE_LINE_NOT_FOUND") return "Cet ouvrage n’existe plus.";
+  if (code === "QUOTE_LINE_MOVE_OPTION_BLOCKED") {
+    return "Déplacement non effectué : il ferait entrer ou sortir l’ouvrage d’une option.";
+  }
   if (code === "QUOTE_LINE_MOVE_BLOCKED") {
     return "Cet ouvrage ne peut pas être déplacé davantage dans ce bloc.";
   }
@@ -839,6 +850,7 @@ export function QuoteStructuredLinesEditor({
   ) {
     const origin = event.target as HTMLElement;
     if (
+      !invoice ||
       !editable ||
       formOpen ||
       headingEditor ||
@@ -874,8 +886,18 @@ export function QuoteStructuredLinesEditor({
   }
 
   async function reorderItem(itemId: string, target: QuoteItem, placement: QuoteItemPlacement) {
-    if (!quote || !editable || reorderingItemId || itemId === target.id) return;
-    const source = items.find((item) => item.id === itemId);
+    if (itemId === target.id) return;
+    await saveItemMove(itemId, { action: "reorderItem", itemId, targetId: target.id, placement });
+  }
+
+  async function saveItemMove(
+    itemId: string,
+    move:
+      | { action: "reorderItem"; itemId: string; targetId: string; placement: QuoteItemPlacement }
+      | { action: "moveItemByArrow"; itemId: string; direction: QuoteLineDirection },
+  ) {
+    if (!quote || !editable || reorderingItemId) return;
+    const source = itemById.get(itemId);
     if (!source) return;
 
     setReorderingItemId(itemId);
@@ -888,13 +910,7 @@ export function QuoteStructuredLinesEditor({
           "Content-Type": "application/json",
           ...quoteRevisionHeaders(quote.updatedAt),
         },
-        body: JSON.stringify({
-          action: "reorderItem",
-          quoteId: quote.id,
-          itemId,
-          targetId: target.id,
-          placement,
-        }),
+        body: JSON.stringify({ ...move, quoteId: quote.id }),
       });
       const data = (await response.json()) as QuotesApiResponse;
       if (!response.ok || !data.payload) {
@@ -1631,6 +1647,54 @@ export function QuoteStructuredLinesEditor({
     });
   }
 
+  function renderItemMoveButtons(item: QuoteItem) {
+    const index = items.findIndex((candidate) => candidate.id === item.id);
+    const isHeading = item.kind === "SECTION" || item.kind === "SUBSECTION";
+    const name =
+      item.kind === "LINE"
+        ? item.description
+        : item.kind === "COMMENT"
+          ? "texte libre"
+          : item.title;
+    const moves = [
+      { direction: "LEFT", label: "Sortir du titre", Icon: ArrowLeft },
+      { direction: "RIGHT", label: "Rattacher au titre précédent", Icon: ArrowRight },
+      { direction: "UP", label: "Monter", Icon: ArrowUp },
+      { direction: "DOWN", label: "Descendre", Icon: ArrowDown },
+    ] as const;
+
+    return (
+      <div className="quoteLineMoveButtons" role="group" aria-label="Déplacer la ligne">
+        {moves
+          .filter(({ direction }) => !isHeading || direction === "UP" || direction === "DOWN")
+          .map(({ direction, label, Icon }) => (
+            <button
+              key={direction}
+              type="button"
+              aria-label={`${label} : ${name}`}
+              title={label}
+              disabled={
+                formOpen ||
+                headingEditor !== null ||
+                commentEditor !== null ||
+                reorderingItemId !== null ||
+                !quoteItemMoveDestination(items, index, direction)
+              }
+              onClick={() =>
+                void saveItemMove(item.id, {
+                  action: "moveItemByArrow",
+                  itemId: item.id,
+                  direction,
+                })
+              }
+            >
+              <Icon size={13} aria-hidden="true" />
+            </button>
+          ))}
+      </div>
+    );
+  }
+
   function renderReadOuvrage(line: QuoteLine) {
     const lineComponents = line.components ?? [];
     const salePriceCents = line.unitPriceCents ?? 0;
@@ -1649,12 +1713,18 @@ export function QuoteStructuredLinesEditor({
       <div
         className={`quoteOuvrageGroup quoteDraggableItem${dropClass(line.id)}`}
         key={line.id}
-        draggable={editable && !formOpen && headingEditor === null && reorderingItemId === null}
+        draggable={
+          Boolean(invoice) &&
+          editable &&
+          !formOpen &&
+          headingEditor === null &&
+          reorderingItemId === null
+        }
         onDragStart={(event) => startItemDrag(event, line)}
         onDragOver={(event) => dragItemOver(event, line)}
         onDrop={(event) => dropItem(event, line)}
         onDragEnd={finishItemDrag}
-        title={editable ? "Glisser-déposer pour déplacer l’ouvrage" : undefined}
+        title={editable && invoice ? "Glisser-déposer pour déplacer l’ouvrage" : undefined}
       >
         <div className="quoteMainRow quoteLineRow">
           <span className="quoteNumber">{numbers.get(line.id) ?? "—"}</span>
@@ -1662,9 +1732,12 @@ export function QuoteStructuredLinesEditor({
             <strong style={quoteItemTextStyleToCss(line.presentation?.textStyle)}>
               {line.description}
             </strong>
-            <small>
-              {lineComponents.length} composant{lineComponents.length === 1 ? "" : "s"}
-            </small>
+            <div className="quoteLineMeta">
+              <small>
+                {lineComponents.length} composant{lineComponents.length === 1 ? "" : "s"}
+              </small>
+              {editable && !invoice ? renderItemMoveButtons(line) : null}
+            </div>
           </div>
           <span>{line.quantityFormula ?? line.quantity}</span>
           <span>{line.unit || "—"}</span>
@@ -2131,20 +2204,29 @@ export function QuoteStructuredLinesEditor({
       <div className="quoteHeadingBlock" key={item.id}>
         <div
           className={`quoteMainRow quoteHeadingRow quoteDraggableItem ${item.kind === "SECTION" ? "isSection" : "isSubsection"}${dropClass(item.id)}`}
-          draggable={editable && !formOpen && headingEditor === null && reorderingItemId === null}
+          draggable={
+            Boolean(invoice) &&
+            editable &&
+            !formOpen &&
+            headingEditor === null &&
+            reorderingItemId === null
+          }
           onDragStart={(event) => startItemDrag(event, item)}
           onDragOver={(event) => dragItemOver(event, item)}
           onDrop={(event) => dropItem(event, item)}
           onDragEnd={finishItemDrag}
-          title={editable ? "Glisser-déposer pour déplacer ce bloc" : undefined}
+          title={editable && invoice ? "Glisser-déposer pour déplacer ce bloc" : undefined}
         >
           <span className="quoteNumber">{numbers.get(item.id) ?? "—"}</span>
-          <strong
-            className="quoteHeadingTitle"
-            style={quoteItemTextStyleToCss(item.presentation?.textStyle)}
-          >
-            {item.title}
-          </strong>
+          <div className="quoteLineDescription">
+            <strong
+              className="quoteHeadingTitle"
+              style={quoteItemTextStyleToCss(item.presentation?.textStyle)}
+            >
+              {item.title}
+            </strong>
+            {editable && !invoice ? renderItemMoveButtons(item) : null}
+          </div>
           <span />
           <span />
           <span />
@@ -2368,7 +2450,9 @@ export function QuoteStructuredLinesEditor({
           </p>
           {editable ? (
             <p className="quoteDragHint">
-              Glisse titres, sous-titres, ouvrages et composants pour les réorganiser.
+              {invoice
+                ? "Glisse titres, sous-titres, ouvrages et composants pour les réorganiser."
+                : "Utilise les flèches pour réorganiser les lignes du devis."}
             </p>
           ) : null}
         </div>
@@ -2401,22 +2485,31 @@ export function QuoteStructuredLinesEditor({
             <div
               className={`quoteMainRow quoteCommentRow quoteDraggableItem${dropClass(item.id)}`}
               key={item.id}
-              draggable={editable && !formOpen && headingEditor === null && commentEditor === null}
+              draggable={
+                Boolean(invoice) &&
+                editable &&
+                !formOpen &&
+                headingEditor === null &&
+                commentEditor === null
+              }
               onDragStart={(event) => startItemDrag(event, item)}
               onDragOver={(event) => dragItemOver(event, item)}
               onDrop={(event) => dropItem(event, item)}
               onDragEnd={finishItemDrag}
             >
               <span className="quoteNumber">{numbers.get(item.id) ?? "—"}</span>
-              <span
-                className="quoteCommentText"
-                style={{
-                  whiteSpace: "pre-wrap",
-                  ...quoteItemTextStyleToCss(item.presentation?.textStyle),
-                }}
-              >
-                {item.text}
-              </span>
+              <div>
+                <span
+                  className="quoteCommentText"
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    ...quoteItemTextStyleToCss(item.presentation?.textStyle),
+                  }}
+                >
+                  {item.text}
+                </span>
+                {editable && !invoice ? renderItemMoveButtons(item) : null}
+              </div>
               <span />
               <span />
               <span />
@@ -2616,6 +2709,32 @@ export function QuoteStructuredLinesEditor({
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .quoteLineMeta,
+        .quoteLineMoveButtons {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .quoteLineMeta {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .quoteLineMoveButtons button {
+          display: grid;
+          place-items: center;
+          width: 24px;
+          height: 24px;
+          padding: 0;
+          border: 1px solid var(--border);
+          border-radius: 5px;
+          background: #fff;
+          color: #59478f;
+          cursor: pointer;
+        }
+        .quoteLineMoveButtons button:disabled {
+          opacity: 0.4;
+          cursor: default;
         }
         .quoteLineDescription small {
           color: var(--muted);
@@ -2952,14 +3071,14 @@ export function QuoteStructuredLinesEditor({
           min-height: 56px;
           background: #f1edfb;
         }
-        .quoteHeadingRow.isSection > .quoteHeadingTitle {
+        .quoteHeadingRow.isSection .quoteHeadingTitle {
           font-size: 18px;
         }
         .quoteHeadingRow.isSubsection {
           min-height: 48px;
           background: #faf8ff;
         }
-        .quoteHeadingRow.isSubsection > .quoteHeadingTitle {
+        .quoteHeadingRow.isSubsection .quoteHeadingTitle {
           padding-left: 14px;
           font-size: 15px;
         }
