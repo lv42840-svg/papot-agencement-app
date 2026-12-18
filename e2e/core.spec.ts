@@ -363,7 +363,8 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     [newCompany, "Société destinataire", "15 jours date de facture"],
   ] as const) {
     await page.goto(`/chantiers/${first.focusChantierId}`);
-    await page.getByRole("button", { name: /^Devis/ }).click();
+    await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
+    await page.getByText("Tous les devis du chantier", { exact: true }).click();
     await page.getByRole("link", { name: /Ouvrir le devis : Devis navigateur audit/ }).click();
     await expect(page).toHaveURL(`/devis/${quoteId}`);
     await page.getByRole("button", { name: "Dupliquer", exact: true }).click();
@@ -456,7 +457,8 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
 
   const beforeSignedUpload = await readQuote();
   await page.goto(`/chantiers/${first.focusChantierId}`);
-  await page.getByRole("button", { name: /^Devis/ }).click();
+  await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
+  await page.getByText("Tous les devis du chantier", { exact: true }).click();
   await expect(page.getByText("Devis signé manquant", { exact: true })).toBeVisible();
   await page.getByLabel(/PDF signé : Devis navigateur audit/).setInputFiles({
     name: "Devis signé retour client.pdf",
@@ -585,6 +587,13 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     ).status(),
   ).toBe(409);
   await page.goto("/capture");
+  const captureClient = page.getByRole("combobox", { name: "Client", exact: true });
+  await captureClient.fill("client audit");
+  await captureClient.press("ArrowDown");
+  await captureClient.press("Enter");
+  await expect(captureClient).toHaveValue("Client audit");
+  await page.getByRole("combobox", { name: "Chantier ou affaire" }).fill("depannage circuit");
+  await page.getByRole("option", { name: /Dépannage circuit court/ }).click();
   await page.getByPlaceholder(/Ex\. chantier/).fill("Capture audit navigateur");
   const outgoing = page.waitForRequest(
     (req) => req.url().endsWith("/api/mobile/entries/capture") && req.method() === "POST",
@@ -606,6 +615,15 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     data: { ...sent.postDataJSON(), ownerUserId: "11111111-1111-4111-8111-111111111111" },
   });
   expect(wrongOwner.status()).toBe(403);
+  expect(sent.postDataJSON().chantierId).toBe(directChantierId);
+  await page.goto(`/chantiers/${directChantierId}`);
+  await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Devis/ })).toHaveCount(0);
+  const task = page
+    .getByRole("region", { name: "Tâches du chantier" })
+    .getByRole("link", { name: "Capture audit navigateur" });
+  await task.click();
+  await expect(page).toHaveURL(/\/entrees\?entree=/);
   await page.request.post("/api/auth/logout");
   await page.goto("/heures");
   await expect(page).toHaveURL(/login/);
