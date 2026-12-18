@@ -5,11 +5,6 @@ const entriesWorkspace = readFileSync(
   new URL("../src/components/entries-workspace.tsx", import.meta.url),
   "utf-8",
 );
-const commercialBridge = readFileSync(
-  new URL("../src/components/task-commercial-bridge.tsx", import.meta.url),
-  "utf-8",
-);
-
 describe("recette fiche Entrées", () => {
   it("organise la fiche en petits onglets cohérents", () => {
     expect(entriesWorkspace).toContain(
@@ -22,11 +17,10 @@ describe("recette fiche Entrées", () => {
     expect(entriesWorkspace).toContain("entriesDetailTabs");
   });
 
-  it("branche la fiche Entrée sur le rattachement Commercial existant", () => {
-    expect(entriesWorkspace).toContain("<TaskCommercialBridge");
-    expect(commercialBridge).toContain("Rattacher à une affaire");
-    expect(commercialBridge).toContain('action: "linkSourceEntry"');
-    expect(commercialBridge).toContain("Rattacher et ouvrir");
+  it("ne présente qu’un seul rattachement client et chantier dans Entrées", () => {
+    expect(entriesWorkspace).toContain("<EntryLinkEditor");
+    expect(entriesWorkspace).toContain('action: "updateLink"');
+    expect(entriesWorkspace).not.toContain("<TaskCommercialBridge");
   });
 
   it("montre une miniature d'image et permet de l'agrandir", () => {

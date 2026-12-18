@@ -23,7 +23,6 @@ import {
   X,
 } from "lucide-react";
 import { EntryLinkEditor } from "./entry-link-editor";
-import { TaskCommercialBridge } from "@/components/task-commercial-bridge";
 import {
   isAssignedOverdue,
   isQualificationAttentionDue,
@@ -531,7 +530,6 @@ function EntryDetail({
   onOpenEntry: (entryId: string) => void;
 }) {
   const [description, setDescription] = useState(entry.structuredDescription ?? entry.rawText);
-  const nextAction = entry.nextAction ?? "";
   const [tagIds, setTagIds] = useState(entry.tagIds);
   const [actionDrafts, setActionDrafts] = useState<NextActionDraft[]>(() => [
     {
@@ -1238,29 +1236,24 @@ function EntryDetail({
         </>
       ) : null}
 
-      {detailTab === "AFFAIR" ? (
-        <>
-          {capabilities.canQualify || canActAssigned ? (
-            <EntryLinkEditor
-              key={`${entry.id}:${entry.clientId}:${entry.chantierId}:${entry.commercialCaseId}`}
-              entry={entry}
-              busy={busy}
-              onSave={(link) =>
-                void mutate(
-                  {
-                    action: "updateLink",
-                    entryId: entry.id,
-                    clientId: link.clientId || null,
-                    commercialCaseId: link.commercialCaseId || null,
-                    chantierId: link.chantierId || null,
-                  },
-                  "Rattachement enregistré.",
-                )
-              }
-            />
-          ) : null}
-          <TaskCommercialBridge task={entry} description={description} nextAction={nextAction} />
-        </>
+      {detailTab === "AFFAIR" && (capabilities.canQualify || canActAssigned) ? (
+        <EntryLinkEditor
+          key={`${entry.id}:${entry.clientId}:${entry.chantierId}:${entry.commercialCaseId}`}
+          entry={entry}
+          busy={busy}
+          onSave={(link) =>
+            void mutate(
+              {
+                action: "updateLink",
+                entryId: entry.id,
+                clientId: link.clientId || null,
+                commercialCaseId: link.commercialCaseId || null,
+                chantierId: link.chantierId || null,
+              },
+              "Rattachement enregistré.",
+            )
+          }
+        />
       ) : null}
 
       {detailTab === "ATTACHMENTS" ? (
