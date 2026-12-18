@@ -78,7 +78,8 @@ export function CommercialConfirmationDialog({
         setPayload(body.payload);
 
         const caseQuotes = body.payload.quotes.filter(
-          (quote) => quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id),
+          (quote) =>
+            quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id),
         );
         const selectable = caseQuotes.filter(quoteCanBeRetained);
         setSelectedIds(
@@ -103,7 +104,10 @@ export function CommercialConfirmationDialog({
   const quotes = useMemo(
     () =>
       (payload?.quotes ?? [])
-        .filter((quote) => quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id))
+        .filter(
+          (quote) =>
+            quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id),
+        )
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
     [caseId, lostQuoteIds, payload?.quotes],
   );

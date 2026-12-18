@@ -18,7 +18,8 @@ export function effectiveCommercialForecastHours(
       !ids.has(quote.id) ||
       quote.commercialCaseId !== item.id ||
       isCommercialQuoteLost(item, quote.id)
-    ) continue;
+    )
+      continue;
     const hours = calculateCommercialQuoteSummary(quote).soldHoursByActivity;
     total.be += hours.be;
     total.workshop += hours.workshop;

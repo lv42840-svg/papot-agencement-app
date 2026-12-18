@@ -382,7 +382,10 @@ function AdminSpace({
                   <strong>{quote.finalPdf?.quoteNumber ?? quote.model.subject}</strong>
                   <small>
                     {quote.quoteKind === "TS" ? "TS" : "Devis"} · {quote.model.subject} ·{" "}
-                    {quote.variantName} · V{quote.version} · {isCommercialQuoteLost(commercialCase, quote.id) ? "Perdu" : QUOTE_STATUS_LABELS[quote.status]}
+                    {quote.variantName} · V{quote.version} ·{" "}
+                    {isCommercialQuoteLost(commercialCase, quote.id)
+                      ? "Perdu"
+                      : QUOTE_STATUS_LABELS[quote.status]}
                   </small>
                 </span>
                 <div className="chantierAdminQuoteActions">
@@ -400,7 +403,9 @@ function AdminSpace({
                     />
                   ) : null}
                   <a href={`/devis/${quote.id}`}>Ouvrir le devis</a>
-                  {canModify && !isCommercialQuoteLost(commercialCase, quote.id) && quoteCanBeRetained(quote) ? (
+                  {canModify &&
+                  !isCommercialQuoteLost(commercialCase, quote.id) &&
+                  quoteCanBeRetained(quote) ? (
                     <button
                       type="button"
                       disabled={busy}

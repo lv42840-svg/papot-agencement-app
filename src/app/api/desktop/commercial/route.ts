@@ -119,7 +119,13 @@ async function validateConfirmationQuoteSelection(
   }
 
   const quotes = await createQuotesRepository().load();
-  validateRetainedQuoteSelection(quotes, caseId, retainedQuoteIds, confirmWithoutQuote, lostQuoteIds);
+  validateRetainedQuoteSelection(
+    quotes,
+    caseId,
+    retainedQuoteIds,
+    confirmWithoutQuote,
+    lostQuoteIds,
+  );
 }
 
 function linkResolvedClient(
@@ -316,7 +322,11 @@ export async function POST(request: Request) {
         if (input.lost && isCommercialQuoteCommitted(item, quote)) {
           throw new Error("COMMERCIAL_QUOTE_COMMITTED_CONFLICT");
         }
-        quoteIdentity = [quote.finalPdf?.quoteNumber, `${quote.variantName} V${quote.version}`, quote.model.subject.slice(0, 240)]
+        quoteIdentity = [
+          quote.finalPdf?.quoteNumber,
+          `${quote.variantName} V${quote.version}`,
+          quote.model.subject.slice(0, 240),
+        ]
           .filter(Boolean)
           .join(" · ");
       }
@@ -376,7 +386,10 @@ export async function POST(request: Request) {
       (input.action === "setQuoteLost" &&
         input.lost &&
         mutation.payload.cases.some(
-          (item) => item.id === input.caseId && item.status !== "CONFIRMED" && item.forecastQuoteIds != null,
+          (item) =>
+            item.id === input.caseId &&
+            item.status !== "CONFIRMED" &&
+            item.forecastQuoteIds != null,
         ))
     ) {
       const item = mutation.payload.cases.find((candidate) => candidate.id === input.caseId);

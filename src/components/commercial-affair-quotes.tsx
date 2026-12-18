@@ -117,8 +117,9 @@ export function CommercialAffairQuotes({
 
   const currentQuoteCount = useMemo(
     () =>
-      quotes.filter((quote) => quote.status !== "SUPERSEDED" && !isCommercialQuoteLost(item, quote.id))
-        .length,
+      quotes.filter(
+        (quote) => quote.status !== "SUPERSEDED" && !isCommercialQuoteLost(item, quote.id),
+      ).length,
     [item, quotes],
   );
   const variantCount = useMemo(
@@ -311,9 +312,13 @@ export function CommercialAffairQuotes({
                         type="checkbox"
                         aria-label={`Devis ${label} perdu`}
                         checked={lost}
-                        disabled={!canProvision || busy || isCommercialClosed(item) || (!lost && committed)}
+                        disabled={
+                          !canProvision || busy || isCommercialClosed(item) || (!lost && committed)
+                        }
                         onChange={(event) => void toggleLostQuote(quote.id, event.target.checked)}
-                        title={committed ? "Ce devis est déjà retenu, accepté ou signé." : undefined}
+                        title={
+                          committed ? "Ce devis est déjà retenu, accepté ou signé." : undefined
+                        }
                       />
                       <span>Perdu</span>
                     </label>
@@ -387,7 +392,9 @@ export function CommercialAffairQuotes({
                       {!lost && quote.followUpDate ? (
                         <small>Relance {dateLabel(quote.followUpDate)}</small>
                       ) : null}
-                      <span className={`commercialAffairQuoteStatus ${lost ? "closed" : statusTone(displayStatus)}`}>
+                      <span
+                        className={`commercialAffairQuoteStatus ${lost ? "closed" : statusTone(displayStatus)}`}
+                      >
                         {lost ? "Perdu" : COMMERCIAL_QUOTE_STATUS_LABELS[displayStatus]}
                       </span>
                     </div>

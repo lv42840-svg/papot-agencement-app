@@ -46,7 +46,9 @@ export function validateRetainedQuoteSelection(
   }
 
   const caseQuotes = payload.quotes.filter((quote) => quote.commercialCaseId === commercialCaseId);
-  const selectable = caseQuotes.filter((quote) => !lostQuoteIds.includes(quote.id) && quoteCanBeRetained(quote));
+  const selectable = caseQuotes.filter(
+    (quote) => !lostQuoteIds.includes(quote.id) && quoteCanBeRetained(quote),
+  );
   const selectableIds = new Set(selectable.map((quote) => quote.id));
 
   if (retainedQuoteIds.some((quoteId) => !selectableIds.has(quoteId))) {

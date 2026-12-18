@@ -561,9 +561,7 @@ export function ChantierWorkspace({
             chantier={chantier}
             commercialCase={commercialCase}
             openQuoteUpload={
-              canUploadSignedQuote && hasSignableQuote
-                ? () => setActiveTab("quotes")
-                : undefined
+              canUploadSignedQuote && hasSignableQuote ? () => setActiveTab("quotes") : undefined
             }
           />
         ) : null}
@@ -1301,7 +1299,9 @@ function ChantierQuoteRow({
             {[
               quote.finalPdf?.quoteNumber,
               `${quote.variantName} V${quote.version}`,
-              isCommercialQuoteLost(commercialCase, quote.id) ? "Perdu" : quoteDocumentStatusLabel(quote.status),
+              isCommercialQuoteLost(commercialCase, quote.id)
+                ? "Perdu"
+                : quoteDocumentStatusLabel(quote.status),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -1315,7 +1315,10 @@ function ChantierQuoteRow({
           >
             Ouvrir le devis
           </Link>
-          {commercialCase && canUploadSignedQuote && !isCommercialQuoteLost(commercialCase, quote.id) && canAttachSignedQuote(quote) ? (
+          {commercialCase &&
+          canUploadSignedQuote &&
+          !isCommercialQuoteLost(commercialCase, quote.id) &&
+          canAttachSignedQuote(quote) ? (
             <>
               <input
                 ref={inputRef}
