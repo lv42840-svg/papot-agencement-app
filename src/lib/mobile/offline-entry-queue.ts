@@ -7,6 +7,7 @@ export type OfflineEntryDraft = {
   tagIds: string[];
   clientId: string;
   commercialCaseId: string;
+  chantierId?: string;
   files: File[];
 };
 
@@ -75,6 +76,7 @@ export type MobileEntryCapturePayload = {
   tagIds: string[];
   clientId: string | null;
   commercialCaseId: string | null;
+  chantierId: string | null;
   files: Array<{
     name: string;
     type: string;
@@ -112,6 +114,7 @@ export async function draftToJsonPayload(
     tagIds: draft.tagIds,
     clientId: draft.clientId || null,
     commercialCaseId: draft.commercialCaseId || null,
+    chantierId: draft.chantierId || null,
     files,
   };
 }

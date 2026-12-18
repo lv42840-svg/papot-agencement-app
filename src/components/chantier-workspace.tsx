@@ -88,7 +88,6 @@ type ChantierTab =
   | "client"
   | "lifecycle"
   | "follow"
-  | "quotes"
   | "documents"
   | "capacity"
   | "profitability"
@@ -195,6 +194,7 @@ export function ChantierWorkspace({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showQuoteHistory, setShowQuoteHistory] = useState(false);
   const [activeTab, setActiveTab] = useState<ChantierTab>("client");
 
   const load = useCallback(async () => {
@@ -363,10 +363,11 @@ export function ChantierWorkspace({
     );
   }
 
-  const chantierQuotes =
-    quotesSnapshot?.payload.quotes.filter(
-      (quote) => quote.commercialCaseId === chantier.sourceCommercialCaseId,
-    ) ?? [];
+  const chantierQuotes = chantier.sourceCommercialCaseId
+    ? (quotesSnapshot?.payload.quotes.filter(
+        (quote) => quote.commercialCaseId === chantier.sourceCommercialCaseId,
+      ) ?? [])
+    : [];
   const legacySignedQuotes =
     commercialCase?.documents.filter(
       (document) => isCommercialSignedQuote(document) && !document.signedQuoteId,
@@ -390,9 +391,6 @@ export function ChantierWorkspace({
     { id: "client", label: "Client", icon: BriefcaseBusiness },
     { id: "lifecycle", label: "Cycle de vie", icon: RotateCcw },
     { id: "follow", label: "Suivi chantier", icon: Clock3 },
-    ...(quotesSnapshot
-      ? [{ id: "quotes" as const, label: "Devis", icon: FileText, badge: chantierQuotes.length }]
-      : []),
     {
       id: "documents",
       label: "Documents",
@@ -521,47 +519,52 @@ export function ChantierWorkspace({
             capabilities={chantiersSnapshot.capabilities}
             mutate={mutate}
             mutateCommercial={mutateCommercial}
+            quoteHistory={
+              quotesSnapshot ? (
+                <details className="chantierAdminBlock" open={showQuoteHistory || undefined}>
+                  <summary>Tous les devis du chantier</summary>
+                  {chantierQuotes.length ? (
+                    <div className="chantierDocuments">
+                      {[...chantierQuotes]
+                        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                        .map((quote) => (
+                          <ChantierQuoteRow
+                            key={quote.id}
+                            quote={quote}
+                            commercialCase={commercialCase}
+                            busy={busy}
+                            canUploadSignedQuote={canUploadSignedQuote}
+                            uploadSignedQuote={uploadSignedQuote}
+                          />
+                        ))}
+                    </div>
+                  ) : (
+                    <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
+                  )}
+                  {commercialCase && legacySignedQuotes.length > 0 ? (
+                    <div className="chantierDocuments">
+                      <strong>Devis signés sans version associée</strong>
+                      {legacySignedQuotes.map((document) => (
+                        <DocumentRow key={document.id} item={commercialCase} document={document} />
+                      ))}
+                    </div>
+                  ) : null}
+                </details>
+              ) : null
+            }
           />
-        ) : null}
-        {activeTab === "quotes" ? (
-          <section className="chantierCard">
-            <div className="chantierSectionTitle">
-              <FileText size={17} /> Devis du chantier
-            </div>
-            {chantierQuotes.length ? (
-              <div className="chantierDocuments">
-                {[...chantierQuotes]
-                  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-                  .map((quote) => (
-                    <ChantierQuoteRow
-                      key={quote.id}
-                      quote={quote}
-                      commercialCase={commercialCase}
-                      busy={busy}
-                      canUploadSignedQuote={canUploadSignedQuote}
-                      uploadSignedQuote={uploadSignedQuote}
-                    />
-                  ))}
-              </div>
-            ) : (
-              <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
-            )}
-            {commercialCase && legacySignedQuotes.length > 0 ? (
-              <div className="chantierDocuments">
-                <strong>Devis signés sans version associée</strong>
-                {legacySignedQuotes.map((document) => (
-                  <DocumentRow key={document.id} item={commercialCase} document={document} />
-                ))}
-              </div>
-            ) : null}
-          </section>
         ) : null}
         {activeTab === "documents" ? (
           <DocumentsTab
             chantier={chantier}
             commercialCase={commercialCase}
             openQuoteUpload={
-              canUploadSignedQuote && hasSignableQuote ? () => setActiveTab("quotes") : undefined
+              canUploadSignedQuote && hasSignableQuote
+                ? () => {
+                    setShowQuoteHistory(true);
+                    setActiveTab("follow");
+                  }
+                : undefined
             }
           />
         ) : null}
@@ -1243,7 +1246,9 @@ function FollowTab({
   capabilities,
   mutate,
   mutateCommercial,
+  quoteHistory,
 }: {
+  quoteHistory: React.ReactNode;
   chantier: ChantierRecord;
   commercialCase: CommercialCase | null;
   quotes: NativeQuotesPayload;
@@ -1265,6 +1270,7 @@ function FollowTab({
       }
       mutate={mutate}
       mutateCommercial={mutateCommercial}
+      quoteHistory={quoteHistory}
     />
   );
 }

@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ChantierEntryTasks } from "./chantier-entry-tasks";
 import { ChantierTechnicalDocuments } from "./chantier-technical-documents";
 import { ChantierQuoteDisbursement } from "@/components/chantier-quote-disbursement";
 import {
@@ -62,6 +63,7 @@ type CoreProps = {
 };
 
 type Props = CoreProps & {
+  quoteHistory: React.ReactNode;
   canViewQuoteDisbursement: boolean;
   commercialCase: CommercialCase | null;
   quotes: NativeQuotesPayload;
@@ -102,6 +104,7 @@ function originLabel(originKind: TechnicalOrigin, originLabelValue: string | nul
 
 export function ChantierOperationalWorkspace({
   canViewQuoteDisbursement,
+  quoteHistory,
   chantier,
   commercialCase,
   quotes,
@@ -175,6 +178,9 @@ export function ChantierOperationalWorkspace({
           ) : null}
         </div>
 
+        {space === "admin" ? (
+          <ChantierEntryTasks key={chantier.id} chantierId={chantier.id} />
+        ) : null}
         {spaceState === "NOT_APPLICABLE" ? (
           <OperationalEmpty label="Cet espace est déclaré Non concerné pour ce chantier." />
         ) : (
@@ -224,6 +230,7 @@ export function ChantierOperationalWorkspace({
             ) : null}
           </>
         )}
+        {space === "admin" ? quoteHistory : null}
       </div>
       <OperationalStyles />
     </section>
@@ -435,7 +442,7 @@ function AdminSpace({
   );
 }
 
-type TechnicalSpaceProps = Omit<Props, "canViewQuoteDisbursement"> & {
+type TechnicalSpaceProps = Omit<Props, "canViewQuoteDisbursement" | "quoteHistory"> & {
   quoteGroups: QuoteGroup[];
 };
 

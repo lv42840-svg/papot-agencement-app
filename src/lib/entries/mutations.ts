@@ -20,6 +20,14 @@ export const entriesMutationSchema = z.discriminatedUnion("action", [
     tagIds: tagIdsSchema.default([]),
     clientId: z.string().uuid().nullable().optional(),
     commercialCaseId: z.string().uuid().nullable().optional(),
+    chantierId: z.string().uuid().nullable().optional(),
+  }),
+  z.object({
+    action: z.literal("updateLink"),
+    entryId: z.string().uuid(),
+    clientId: z.string().uuid().nullable(),
+    commercialCaseId: z.string().uuid().nullable(),
+    chantierId: z.string().uuid().nullable(),
   }),
   z.object({
     action: z.literal("qualifyDraft"),
@@ -290,6 +298,7 @@ export function applyEntriesMutation(
       parentEntryId: null,
       clientId: input.clientId ?? null,
       commercialCaseId: input.commercialCaseId ?? null,
+      chantierId: input.chantierId ?? null,
       derivedEntryIds: [],
       attachments: [],
       history: [],
@@ -349,6 +358,21 @@ export function applyEntriesMutation(
   }
 
   const entry = findEntry(payload, input.entryId);
+
+  if (input.action === "updateLink") {
+    if (!capabilities.canQualify) assertAssignedToActor(entry, actor);
+    if (
+      (entry.clientId ?? null) === input.clientId &&
+      (entry.commercialCaseId ?? null) === input.commercialCaseId &&
+      (entry.chantierId ?? null) === input.chantierId
+    )
+      return { payload, focusEntryId: entry.id };
+    entry.clientId = input.clientId;
+    entry.commercialCaseId = input.commercialCaseId;
+    entry.chantierId = input.chantierId;
+    history(entry, actor, "LINK_UPDATED", "Rattachement mis à jour.", now);
+    return { payload, focusEntryId: entry.id };
+  }
 
   if (input.action === "qualifyDraft") {
     requireCapability(capabilities.canQualify, "QUALIFICATION_FORBIDDEN");
@@ -427,6 +451,7 @@ export function applyEntriesMutation(
         parentEntryId: entry.id,
         clientId: entry.clientId ?? null,
         commercialCaseId: entry.commercialCaseId ?? null,
+        chantierId: entry.chantierId ?? null,
         derivedEntryIds: [],
         attachments: [],
         history: [],
@@ -495,6 +520,7 @@ export function applyEntriesMutation(
         parentEntryId: entry.id,
         clientId: entry.clientId ?? null,
         commercialCaseId: entry.commercialCaseId ?? null,
+        chantierId: entry.chantierId ?? null,
         derivedEntryIds: [],
         attachments: [],
         history: [],
@@ -639,6 +665,7 @@ export function applyEntriesMutation(
       parentEntryId: entry.id,
       clientId: entry.clientId ?? null,
       commercialCaseId: entry.commercialCaseId ?? null,
+      chantierId: entry.chantierId ?? null,
       derivedEntryIds: [],
       attachments: [],
       history: [],
