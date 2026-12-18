@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, type ClipboardEvent } from "react";
+import { useState, type ClipboardEvent, type CSSProperties } from "react";
+import { PlanningCellMarkEditor } from "./planning-cell-mark-editor";
+import {
+  PLANNING_CELL_COLORS,
+  planningCellMarkKey,
+  type PlanningCellMark,
+  type PlanningCellTarget,
+} from "@/lib/planning/cell-marks";
 import {
   formatPlanningSelection,
   planPlanningPaste,
@@ -32,6 +39,7 @@ type GridSnapshot = {
   rows: GrandPlanningChantierRow[];
   provisionalRows: GrandPlanningProvisionRow[];
   plannedOverheadHours: Record<string, number>;
+  cellMarks?: Record<string, PlanningCellMark>;
   weeklyCapacity: WeekCapacity[];
   capabilities: { canEditMacro: boolean };
 };
@@ -62,10 +70,12 @@ type Props = {
   onTogglePotential: () => Promise<void>;
   onPasteBatch: (updates: PlanningClipboardUpdate[]) => Promise<void>;
   onClipboardError: (message: string) => void;
+  onSaveMark: (target: PlanningCellTarget, mark: PlanningCellMark) => Promise<boolean>;
 };
 
 const ACTIVITIES: PlanningActivity[] = ["BE", "WORKSHOP", "INSTALL"];
 const ACTIVITY_LABELS = ["Ét", "Fa", "Po"];
+const MARK_ACTIVITY_LABELS = { BE: "BE", WORKSHOP: "Atelier", INSTALL: "Pose" };
 
 function fmt(value: number): string {
   return Number.isInteger(value) ? String(value) : String(value).replace(".", ",");
@@ -101,11 +111,28 @@ export function PlanningExcelGrid({
   onTogglePotential,
   onPasteBatch,
   onClipboardError,
+  onSaveMark,
 }: Props) {
   const [selection, setSelection] = useState<{
     anchor: PlanningClipboardCell;
     end: PlanningClipboardCell;
   } | null>(null);
+
+  type MarkSelection = { target: PlanningCellTarget; label: string };
+  const [markSelection, setMarkSelection] = useState<MarkSelection | null>(null);
+  const [markEditor, setMarkEditor] = useState<MarkSelection | null>(null);
+  const canOpenMark = (target: PlanningCellTarget) =>
+    snapshot.capabilities.canEditMacro ||
+    Boolean(snapshot.cellMarks?.[planningCellMarkKey(target)]);
+  const selectedNote = markSelection
+    ? snapshot.cellMarks?.[planningCellMarkKey(markSelection.target)]?.note
+    : undefined;
+  const markStyle = (mark?: PlanningCellMark): CSSProperties =>
+    ({
+      "--planning-cell-color": mark?.color
+        ? PLANNING_CELL_COLORS[mark.color].background
+        : undefined,
+    }) as CSSProperties;
 
   function rowsForKind(kind: PlanningClipboardKind) {
     if (kind === "firm") {
@@ -221,7 +248,10 @@ export function PlanningExcelGrid({
     week: string,
     displayedHours: number,
   ) {
-    const key = [kind, id, activity, week].join(":");
+    const target = { kind, id, activity, week };
+    const key = planningCellMarkKey(target);
+    const label = `${name} · ${MARK_ACTIVITY_LABELS[activity]} · ${week}`;
+    const mark = snapshot.cellMarks?.[key];
     const readOnly =
       !snapshot.capabilities.canEditMacro ||
       Boolean(metaByWeek.get(week)?.isPast) ||
@@ -237,12 +267,19 @@ export function PlanningExcelGrid({
           .filter(Boolean)
           .join(" ")}
         readOnly={readOnly}
-        onFocus={() =>
-          setSelection({
-            anchor: { kind, id, activity, week },
-            end: { kind, id, activity, week },
-          })
-        }
+        data-mark-color={mark?.color ?? undefined}
+        data-mark-note={mark?.note ? "true" : undefined}
+        style={markStyle(mark)}
+        onContextMenu={(event) => {
+          if (!canOpenMark(target)) return;
+          event.preventDefault();
+          setMarkSelection({ target, label });
+          setMarkEditor({ target, label });
+        }}
+        onFocus={() => {
+          setMarkSelection({ target, label });
+          setSelection({ anchor: target, end: target });
+        }}
         onMouseDown={(event) => {
           if (!event.shiftKey || !selection || selection.anchor.kind !== kind) return;
           event.preventDefault();
@@ -251,7 +288,7 @@ export function PlanningExcelGrid({
           );
         }}
         inputMode="decimal"
-        title={[name, activity, week].join(" · ")}
+        title={mark?.note ? `${label} : ${mark.note}` : label}
         value={drafts[key] ?? (displayedHours === 0 ? "" : fmt(displayedHours))}
         onChange={(event) => onDraftChange(key, event.target.value)}
         onBlur={() =>
@@ -270,7 +307,7 @@ export function PlanningExcelGrid({
     );
   }
 
-  return (
+  const grid = (
     <table
       className="excelPlanningTable"
       onCopy={handleCopy}
@@ -370,7 +407,10 @@ export function PlanningExcelGrid({
           <td className="excelFixed excelFixedActual excelMetricCell" />
           <td className="excelFixed excelFixedRemaining excelMetricCell" />
           {snapshot.weeks.map((week) => {
-            const key = `overhead:${week}`;
+            const target = { kind: "overhead" as const, week };
+            const key = planningCellMarkKey(target);
+            const label = `Frais généraux / SAV ${week}`;
+            const mark = snapshot.cellMarks?.[key];
             const hours = snapshot.plannedOverheadHours?.[week] ?? 0;
             const readOnly =
               !snapshot.capabilities.canEditMacro ||
@@ -380,13 +420,25 @@ export function PlanningExcelGrid({
               <td key={week} className={["excelWeekCell", weekClass(week)].join(" ")}>
                 <div className="excelTriple">
                   <input
-                    aria-label={`Frais généraux / SAV ${week}`}
+                    aria-label={label}
+                    title={mark?.note ? `${label} : ${mark.note}` : label}
+                    data-mark-color={mark?.color ?? undefined}
+                    data-mark-note={mark?.note ? "true" : undefined}
                     inputMode="decimal"
-                    style={{ gridColumn: "1 / -1" }}
+                    style={{ ...markStyle(mark), gridColumn: "1 / -1" }}
+                    onContextMenu={(event) => {
+                      if (!canOpenMark(target)) return;
+                      event.preventDefault();
+                      setMarkSelection({ target, label });
+                      setMarkEditor({ target, label });
+                    }}
                     value={drafts[key] ?? (hours === 0 ? "" : fmt(hours))}
                     readOnly={readOnly}
                     onChange={(event) => onDraftChange(key, event.target.value)}
-                    onFocus={() => setSelection(null)}
+                    onFocus={() => {
+                      setSelection(null);
+                      setMarkSelection({ target, label });
+                    }}
                     onBlur={(event) => {
                       if (!readOnly) void onSaveOverhead(week, event.currentTarget.value);
                     }}
@@ -553,5 +605,38 @@ export function PlanningExcelGrid({
           ))}
       </tbody>
     </table>
+  );
+
+  return (
+    <>
+      <div className="planningMarkToolbar">
+        <button
+          type="button"
+          className="ghostButton"
+          disabled={!markSelection || !canOpenMark(markSelection.target)}
+          onClick={() => setMarkEditor(markSelection)}
+        >
+          Couleur / annotation
+        </button>
+        <span>{markSelection?.label ?? "Sélectionnez une case ou faites un clic droit."}</span>
+        {selectedNote ? (
+          <span className="planningMarkNote" title={selectedNote}>
+            {selectedNote}
+          </span>
+        ) : null}
+      </div>
+      {markEditor ? (
+        <PlanningCellMarkEditor
+          key={planningCellMarkKey(markEditor.target)}
+          label={markEditor.label}
+          initialMark={snapshot.cellMarks?.[planningCellMarkKey(markEditor.target)]}
+          canEdit={snapshot.capabilities.canEditMacro}
+          busy={savingKey !== null}
+          onSave={(mark) => onSaveMark(markEditor.target, mark)}
+          onClose={() => setMarkEditor(null)}
+        />
+      ) : null}
+      {grid}
+    </>
   );
 }

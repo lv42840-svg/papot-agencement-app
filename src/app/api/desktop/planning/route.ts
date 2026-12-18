@@ -12,6 +12,7 @@ import {
   requireModuleRequestContext,
 } from "@/lib/desktop/request-context";
 import { buildWeeklyCapacityIndicators } from "@/lib/planning/capacity";
+import { visiblePlanningCellMarks } from "@/lib/planning/cell-marks";
 import { applyPlanningStaffMutation, effectivePlanningPeople } from "@/lib/planning/personnel";
 import { createPlanningRepository } from "@/lib/planning/create-repository";
 import {
@@ -29,6 +30,7 @@ import {
   applyPlanningAbsenceRangeMutation,
   applyPlanningActualHoursMutation,
   applyPlanningChantierOrderMutation,
+  applyPlanningCellMarkMutation,
   applyPlanningDeleteAbsenceMutation,
   applyPlanningDeleteAbsenceBatchMutation,
   applyPlanningFullWeekAbsenceMutation,
@@ -141,6 +143,12 @@ async function snapshot(
     rows,
     provisionalRows,
     plannedOverheadHours,
+    cellMarks: visiblePlanningCellMarks(
+      planning.cellMarks,
+      new Set(weeks),
+      new Set(rows.map((row) => row.chantierId)),
+      new Set(provisionalRows.map((row) => row.caseId)),
+    ),
     weeklyCapacity: buildWeeklyCapacityIndicators(
       weeks,
       peopleCapacity,
@@ -204,7 +212,27 @@ export async function POST(request: Request) {
     const context = await requireModuleRequestContext("planning", "WRITE");
     const planningRepository = createPlanningRepository();
 
-    if (input.action === "setPlannedOverheadHours") {
+    if (input.action === "setCellMark") {
+      await requireSpecialPermission(context.user, "planning.edit_macro");
+      const target = input.target;
+      if (!planningYearWeekIdsRange(year, endYear).includes(target.week)) {
+        throw new Error("PLANNING_WEEK_INVALID");
+      }
+      if (target.kind === "firm") {
+        const { chantiers } = await createChantiersRepository(context).load();
+        if (
+          !chantiers.some((chantier) => chantier.id === target.id && chantier.status === "ACTIVE")
+        ) {
+          throw new Error("PLANNING_CHANTIER_NOT_ACTIVE");
+        }
+      } else if (target.kind === "provisional") {
+        const { cases } = await createCommercialRepository().load();
+        if (!cases.some((item) => item.id === target.id && isCommercialActive(item))) {
+          throw new Error("PLANNING_COMMERCIAL_CASE_NOT_ACTIVE");
+        }
+      }
+      await planningRepository.mutate((payload) => applyPlanningCellMarkMutation(payload, input));
+    } else if (input.action === "setPlannedOverheadHours") {
       await requireSpecialPermission(context.user, "planning.edit_macro");
       assertPlanningWeekEditable(input.week);
       if (!planningYearWeekIdsRange(year, endYear).includes(input.week)) {

@@ -3,6 +3,11 @@ import { DEFAULT_WEEKLY_SCHEDULE, isoWeekDates, scheduleHoursForDate } from "./c
 import { assertCombinedPersonWeekLimit } from "./actual-hours";
 import { isoWeekKey } from "./time-markers";
 import {
+  planningCellMarkKey,
+  planningCellMarkSchema,
+  planningCellTargetSchema,
+} from "./cell-marks";
+import {
   actualHoursKey,
   allocationKey,
   parsePlanningPayload,
@@ -26,6 +31,11 @@ const weekdayHoursMutationSchema = z.object({
 });
 
 export const planningMutationSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("setCellMark"),
+    target: planningCellTargetSchema,
+    mark: planningCellMarkSchema,
+  }),
   z.object({
     action: z.literal("setPlannedOverheadHours"),
     week: weekSchema,
@@ -711,4 +721,16 @@ export function applyPlanningOverheadMutation(
   if (input.hours === 0) delete plannedOverheadHours[input.week];
   else plannedOverheadHours[input.week] = input.hours;
   return parsePlanningPayload({ ...payload, plannedOverheadHours });
+}
+
+export function applyPlanningCellMarkMutation(
+  payload: PlanningPayload,
+  input: Extract<z.infer<typeof planningMutationSchema>, { action: "setCellMark" }>,
+): PlanningPayload {
+  const key = planningCellMarkKey(input.target);
+  const mark = planningCellMarkSchema.parse(input.mark);
+  const cellMarks = { ...payload.cellMarks };
+  if (!mark.color && !mark.note) delete cellMarks[key];
+  else cellMarks[key] = mark;
+  return parsePlanningPayload({ ...payload, cellMarks });
 }
