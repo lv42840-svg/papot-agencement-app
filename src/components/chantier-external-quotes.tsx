@@ -41,7 +41,7 @@ export function ChantierExternalQuotes({
   canRetainSigned: boolean;
   busy: boolean;
   onSignedPdf: (affair: CommercialCase, quoteId: string, file: File) => Promise<void>;
-  onSetLost: (affairId: string, quoteId: string, lost: boolean) => Promise<boolean>;
+  onSetLost: (affair: CommercialCase, quoteId: string, lost: boolean) => Promise<boolean>;
   onRetainSigned: (quoteId: string) => Promise<boolean>;
   mutate: (
     body: {
@@ -206,7 +206,7 @@ export function ChantierExternalQuotes({
                           ? "Un devis déjà retenu, accepté ou signé ne peut pas être marqué perdu."
                           : undefined
                       }
-                      onClick={() => void onSetLost(affair.id, quote.id, !lost)}
+                      onClick={() => void onSetLost(affair, quote.id, !lost)}
                     >
                       <X size={14} /> {lost ? "Réactiver le devis" : "Marquer perdu"}
                     </button>

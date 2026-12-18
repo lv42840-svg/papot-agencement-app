@@ -615,9 +615,15 @@ export function ChantierWorkspace({
                       onSignedPdf={(affair, quoteId, file) =>
                         uploadSignedQuote(quoteId, file, affair, chantier.id)
                       }
-                      onSetLost={(caseId, quoteId, lost) =>
+                      onSetLost={(affair, quoteId, lost) =>
                         mutateCommercial(
-                          { action: "setQuoteLost", caseId, quoteId, lost },
+                          {
+                            action: "setQuoteLost",
+                            caseId: affair.id,
+                            quoteId,
+                            lost,
+                            expectedUpdatedAt: affair.updatedAt,
+                          },
                           lost
                             ? "Devis marqué perdu, hors prévisionnel et hors sélection."
                             : "Devis à nouveau disponible.",
