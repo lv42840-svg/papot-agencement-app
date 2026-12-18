@@ -628,6 +628,9 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     .getByRole("link", { name: "Capture audit navigateur" });
   await task.click();
   await expect(page).toHaveURL(/\/entrees\?entree=/);
+  await page.getByRole("button", { name: "Affaire", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Enregistrer le rattachement" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rattacher à une affaire" })).toHaveCount(0);
   await page.request.post("/api/auth/logout");
   await page.goto("/heures");
   await expect(page).toHaveURL(/login/);
