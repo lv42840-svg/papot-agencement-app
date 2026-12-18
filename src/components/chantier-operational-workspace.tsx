@@ -442,7 +442,7 @@ function AdminSpace({
   );
 }
 
-type TechnicalSpaceProps = Omit<Props, "canViewQuoteDisbursement"> & {
+type TechnicalSpaceProps = Omit<Props, "canViewQuoteDisbursement" | "quoteHistory"> & {
   quoteGroups: QuoteGroup[];
 };
 

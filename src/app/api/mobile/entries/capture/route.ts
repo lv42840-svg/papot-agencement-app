@@ -95,8 +95,7 @@ export async function POST(request: Request) {
           rawText: parsed.rawText,
           priority: parsed.priority,
           tagIds: parsed.tagIds,
-          clientId,
-          commercialCaseId,
+          ...link,
         },
         actor,
       );
