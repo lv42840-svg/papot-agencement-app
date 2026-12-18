@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyQuoteLegalDetailsMutation,
   initializeQuoteVatFromClient,
+  quoteExecutionTermsInput,
   quoteHasCompleteWorkSchedule,
   resolveQuoteLineVatRate,
 } from "../src/lib/quotes/legal-details";
@@ -94,7 +95,7 @@ describe("quote legal details", () => {
     expect(reset.payload.quotes[0].taxConfig.lineOverrides).toEqual([]);
   });
 
-  it("enregistre les trois données travaux nécessaires au futur PDF", () => {
+  it("conserve l’ancien format de délais pour les usages historiques", () => {
     const result = applyQuoteLegalDetailsMutation(
       legacyPayload(),
       quoteId,
@@ -115,6 +116,35 @@ describe("quote legal details", () => {
       endDate: "2026-10-23",
     });
     expect(quoteHasCompleteWorkSchedule(result.payload.quotes[0])).toBe(true);
+  });
+
+  it("enregistre et efface explicitement un délai libre sans réactiver les anciennes dates", () => {
+    const source = legacyPayload();
+    const oldSchedule = { startDate: "2026-10-10", duration: "2 jours", endDate: null };
+    source.quotes[0].workSchedule = oldSchedule;
+    expect(quoteExecutionTermsInput(source.quotes[0])).toBe(
+      "Début des travaux : 10/10/2026 · Durée estimée : 2 jours",
+    );
+
+    const added = applyQuoteLegalDetailsMutation(
+      source,
+      quoteId,
+      { action: "updateExecutionTerms", text: "  Pose sous 4 semaines  " },
+      actor,
+    ).payload;
+
+    expect(quoteExecutionTermsInput(added.quotes[0])).toBe("Pose sous 4 semaines");
+    expect(added.quotes[0].workSchedule).toEqual(oldSchedule);
+
+    const cleared = applyQuoteLegalDetailsMutation(
+      added,
+      quoteId,
+      { action: "updateExecutionTerms", text: "" },
+      actor,
+    ).payload;
+
+    expect(quoteExecutionTermsInput(cleared.quotes[0])).toBe("");
+    expect(cleared.quotes[0].workSchedule).toEqual(oldSchedule);
   });
 
   it("refuse une fin de travaux antérieure au début", () => {

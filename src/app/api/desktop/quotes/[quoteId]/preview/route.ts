@@ -71,7 +71,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ quot
     if (status) return Response.json({ error: code }, { status, headers: cacheHeaders });
     const incomplete =
       code.startsWith("QUOTE_WORD_V2_PDF_REQUIRED_FIELDS:") ||
-      code.startsWith("QUOTE_DOCUMENT_WORK_") ||
       code === "QUOTE_DOCUMENT_DATE_INVALID" ||
       code === "QUOTE_DOCUMENT_COMPANY_REQUIRED";
     const pricing =

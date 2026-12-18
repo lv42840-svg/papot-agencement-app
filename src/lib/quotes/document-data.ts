@@ -86,6 +86,7 @@ export type QuoteDocumentData = {
     workStartDate: string;
     workDuration: string;
     workEndDate: string;
+    executionTerms?: string | null;
   };
   company: QuoteDocumentCompanyProfile;
   client: {
@@ -288,11 +289,6 @@ function assertDocumentReady(input: BuildQuoteDocumentDataInput): void {
   }
   if (!input.quoteNumber.trim()) throw new Error("QUOTE_DOCUMENT_NUMBER_REQUIRED");
   if (!input.company.name.trim()) throw new Error("QUOTE_DOCUMENT_COMPANY_REQUIRED");
-  if (!input.quote.workSchedule.startDate) throw new Error("QUOTE_DOCUMENT_WORK_START_REQUIRED");
-  if (!input.quote.workSchedule.duration.trim()) {
-    throw new Error("QUOTE_DOCUMENT_WORK_DURATION_REQUIRED");
-  }
-  if (!input.quote.workSchedule.endDate) throw new Error("QUOTE_DOCUMENT_WORK_END_REQUIRED");
 }
 
 export function buildQuoteDocumentData(input: BuildQuoteDocumentDataInput): QuoteDocumentData {
@@ -423,6 +419,7 @@ export function buildQuoteDocumentData(input: BuildQuoteDocumentDataInput): Quot
       workStartDate: quote.workSchedule.startDate ?? "",
       workDuration: quote.workSchedule.duration,
       workEndDate: quote.workSchedule.endDate ?? "",
+      executionTerms: quote.executionTerms,
     },
     company: input.company,
     client: {
@@ -493,9 +490,9 @@ export function buildQuoteWordV2ScalarData(document: QuoteDocumentData): QuoteWo
     devis_numero: document.quote.number,
     devis_date: formatDateFr(document.quote.issueDate),
     devis_validite: formatDateFr(document.quote.validityDate),
-    travaux_debut: formatDateFr(document.quote.workStartDate),
+    travaux_debut: document.quote.workStartDate ? formatDateFr(document.quote.workStartDate) : "",
     travaux_duree: document.quote.workDuration,
-    travaux_fin_limite: formatDateFr(document.quote.workEndDate),
+    travaux_fin_limite: document.quote.workEndDate ? formatDateFr(document.quote.workEndDate) : "",
     client_raison_sociale: document.client.displayName,
     client_contact_nom: document.client.contactName,
     client_adresse_ligne1: [document.client.addressLine1, document.client.addressLine2]

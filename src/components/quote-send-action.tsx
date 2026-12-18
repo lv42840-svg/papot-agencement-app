@@ -77,10 +77,9 @@ function sendErrorLabel(code?: string): string {
   }
   if (
     code?.startsWith("QUOTE_WORD_V2_PDF_REQUIRED_FIELDS:") ||
-    code?.startsWith("QUOTE_DOCUMENT_WORK_") ||
     code === "QUOTE_DOCUMENT_DATE_INVALID"
   ) {
-    return "Complète les informations nécessaires au PDF, notamment les dates et la durée des travaux.";
+    return "Complète les informations requises pour générer le PDF du devis.";
   }
   if (code === "QUOTE_DOCUMENT_COMPANY_REQUIRED") {
     return "Renseigne les informations de PAPOT nécessaires au devis dans les paramètres société.";

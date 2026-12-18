@@ -19,27 +19,27 @@ const optionId = "77777777-7777-4777-8777-777777777777";
 const contactId = "88888888-8888-4888-8888-888888888888";
 
 const company: QuoteDocumentCompanyProfile = {
-  name: "PAPOT AGENCEMENT",
-  addressLine1: "196 chemin de la Petite Beluze",
-  postalCode: "42153",
-  city: "Riorges",
+  name: "MENUISERIE DEMO FICTIVE",
+  addressLine1: "Rue de Test",
+  postalCode: "00000",
+  city: "Ville test",
   legalForm: "SAS",
   capital: "2 000 €",
-  siret: "10815969000016",
-  rcs: "108 159 690 RCS Roanne",
+  siret: "",
+  rcs: "",
   ape: "4332A",
-  vatNumber: "FR17108159690",
-  phone: "04 77 71 35 56",
-  email: "contact@papot.eu",
-  insurerName: "AXA",
-  insurerAddress: "Roanne",
+  vatNumber: "",
+  phone: "",
+  email: "atelier@example.invalid",
+  insurerName: "Assureur fictif",
+  insurerAddress: "Ville test",
   insuranceCoverage: "France métropolitaine",
-  bankName: "Banque test",
-  bankAccountHolder: "PAPOT AGENCEMENT",
-  iban: "FR7612345678901234567890123",
-  bic: "TESTFRPP",
+  bankName: "",
+  bankAccountHolder: "",
+  iban: "",
+  bic: "",
   paymentMethods: "Virement",
-  chequePayee: "PAPOT AGENCEMENT",
+  chequePayee: "MENUISERIE DEMO FICTIVE",
 };
 
 function makeClient() {
@@ -371,16 +371,21 @@ describe("quote document data", () => {
     expect(scalarData.net_a_payer).toBe(scalarData.total_ttc);
   });
 
-  it("bloque la préparation du document tant que les trois données travaux ne sont pas complètes", () => {
-    expect(() =>
-      buildQuoteDocumentData({
-        quote: makeQuote(false),
-        client: makeClient(),
-        commercialCase: makeAffair(),
-        company,
-        quoteNumber: "D202600123",
-      }),
-    ).toThrow("QUOTE_DOCUMENT_WORK_START_REQUIRED");
+  it("prépare un document sans dates et conserve le délai libre saisi", () => {
+    const quote = { ...makeQuote(false), executionTerms: "Pose sous 4 semaines" };
+    const document = buildQuoteDocumentData({
+      quote,
+      client: makeClient(),
+      commercialCase: makeAffair(),
+      company,
+      quoteNumber: "D202600123",
+    });
+    expect(document.quote.executionTerms).toBe("Pose sous 4 semaines");
+    expect(buildQuoteWordV2ScalarData(document)).toMatchObject({
+      travaux_debut: "",
+      travaux_duree: "",
+      travaux_fin_limite: "",
+    });
   });
 
   it("bloque un document construit avec une mauvaise fiche client", () => {

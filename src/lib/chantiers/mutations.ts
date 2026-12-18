@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { commercialHasSignedQuote, type CommercialCase } from "../commercial/domain";
 import {
+  MAX_EXTERNAL_QUOTE_REFERENCES,
+  validateExternalQuoteReference,
+  type ExternalQuoteData,
+} from "./external-quote-references";
+import {
   BE_STATUS_LABELS,
   CHANTIER_STATUS_LABELS,
   INSTALL_STATUS_LABELS,
@@ -35,6 +40,16 @@ export const launchChantierSchema = z.object({
 });
 
 export const chantierMutationSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("linkExternalQuote"),
+    chantierId: z.string().uuid(),
+    quoteId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("unlinkExternalQuote"),
+    chantierId: z.string().uuid(),
+    quoteId: z.string().uuid(),
+  }),
   z.object({
     action: z.literal("setTestMarker"),
     chantierId: z.string().uuid(),
@@ -389,6 +404,7 @@ export function applyChantierMutation(
   input: ChantierMutation,
   actor: ChantierActor,
   now: Date = new Date(),
+  externalQuoteData?: ExternalQuoteData,
 ): ChantierMutationResult {
   const payload = structuredClone(parseChantiersPayload(rawSource));
   const item = findChantier(payload, input.chantierId);
@@ -410,6 +426,38 @@ export function applyChantierMutation(
   // Cancellation preserves the dossier but stops operational changes until reopening.
   if (item.status === "CANCELLED" && input.action !== "reactivate" && input.action !== "archive") {
     throw new Error("CHANTIER_CANCELLED_READ_ONLY");
+  }
+
+  if (input.action === "linkExternalQuote" || input.action === "unlinkExternalQuote") {
+    ensureOperationalEditable(item);
+    const refs = item.externalQuoteRefs ?? [];
+    const existing = refs.find((ref) => ref.quoteId === input.quoteId);
+    if (input.action === "linkExternalQuote") {
+      if (!externalQuoteData) throw new Error("CHANTIER_QUOTES_UNAVAILABLE");
+      const { quote, affair } = validateExternalQuoteReference(
+        item,
+        externalQuoteData,
+        input.quoteId,
+      );
+      if (existing) return { payload, focusChantierId: item.id };
+      if (refs.length >= MAX_EXTERNAL_QUOTE_REFERENCES) {
+        throw new Error("CHANTIER_EXTERNAL_QUOTE_LIMIT");
+      }
+      item.externalQuoteRefs = [...refs, { quoteId: quote.id, commercialCaseId: affair.id }];
+      history(
+        item,
+        actor.displayName,
+        "EXTERNAL_QUOTE_LINKED",
+        `Lien documentaire : ${quote.finalPdf?.quoteNumber ?? quote.model.subject} (affaire « ${affair.name} »).`,
+        now,
+      );
+    } else {
+      if (!existing) return { payload, focusChantierId: item.id };
+      item.externalQuoteRefs = refs.filter((ref) => ref.quoteId !== input.quoteId);
+      history(item, actor.displayName, "EXTERNAL_QUOTE_UNLINKED", "Lien documentaire retiré.", now);
+    }
+    touch(item, actor, now);
+    return { payload, focusChantierId: item.id };
   }
 
   if (input.action === "updateDetails") {

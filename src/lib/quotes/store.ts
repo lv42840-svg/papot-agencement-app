@@ -72,6 +72,8 @@ export const nativeQuoteRecordSchema = z
       duration: "",
       endDate: null,
     }),
+    // An absent value preserves the legacy dates; an empty string explicitly suppresses them.
+    executionTerms: z.string().trim().max(500).nullable().optional(),
     taxConfig: quoteTaxConfigSchema.optional().default({
       defaultRatePercent: DEFAULT_VAT_RATE_PERCENT,
       lineOverrides: [],

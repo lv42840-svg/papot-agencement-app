@@ -23,9 +23,6 @@ const pdfRequiredFields = [
   ["devis_numero", (document: QuoteDocumentData) => document.quote.number],
   ["devis_date", (document: QuoteDocumentData) => document.quote.issueDate],
   ["devis_validite", (document: QuoteDocumentData) => document.quote.validityDate],
-  ["travaux_debut", (document: QuoteDocumentData) => document.quote.workStartDate],
-  ["travaux_duree", (document: QuoteDocumentData) => document.quote.workDuration],
-  ["travaux_fin_limite", (document: QuoteDocumentData) => document.quote.workEndDate],
   ["client_raison_sociale", (document: QuoteDocumentData) => document.client.displayName],
   ["conditions_paiement", (document: QuoteDocumentData) => document.quote.paymentTerms],
 ] as const;

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -124,6 +125,28 @@ function longQuoteDocument() {
 }
 
 pdfIntegration("quote Word V2 PDF integration", () => {
+  it("affiche les délais libres sur le PDF et les omet quand le champ est vidé", async () => {
+    const template = readFileSync(templatePath);
+    const document = makeQuoteWordV2TestDocument("D-2026-DELAIS");
+    const textOf = async (executionTerms: string) => {
+      const rendered = await renderQuoteWordV2Pdf(template, {
+        ...document,
+        quote: { ...document.quote, executionTerms },
+      });
+      return execFileSync("pdftotext", ["-enc", "UTF-8", "-", "-"], {
+        input: rendered.pdf,
+        encoding: "utf8",
+      }).replace(/\s+/g, " ");
+    };
+    const custom = await textOf("Pose après validation du plan. Fin prévue sous quatre semaines.");
+    expect(custom).toMatch(
+      /Délais d.exécution\s*:\s*Pose après validation du plan\. Fin prévue sous quatre semaines\./,
+    );
+    expect(custom).not.toContain("Date limite de fin de chantier le");
+    const blank = await textOf("");
+    expect(blank).not.toMatch(/Délais d.exécution|Date limite de fin de chantier le/);
+  }, 120_000);
+
   it("convertit réellement avec LibreOffice et détecte une différence visuelle", async () => {
     const template = readFileSync(templatePath);
     const referenceDocument = makeQuoteWordV2TestDocument("D-2026-0042");

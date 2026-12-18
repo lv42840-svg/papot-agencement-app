@@ -30,6 +30,10 @@ export const quoteLegalDetailsMutationSchema = z.discriminatedUnion("action", [
     schedule: quoteWorkScheduleInputSchema,
   }),
   z.object({
+    action: z.literal("updateExecutionTerms"),
+    text: z.string().trim().max(500),
+  }),
+  z.object({
     action: z.literal("setLineVatRate"),
     lineId: z.string().uuid(),
     ratePercent: vatRatePercentSchema.nullable(),
@@ -97,6 +101,19 @@ export function quoteHasCompleteWorkSchedule(quote: NativeQuoteRecord): boolean 
   );
 }
 
+export function quoteExecutionTermsInput(quote: NativeQuoteRecord): string {
+  if (quote.executionTerms != null) return quote.executionTerms;
+  const { startDate, duration, endDate } = quote.workSchedule;
+  const formatDate = (iso: string) => iso.split("-").reverse().join("/");
+  return [
+    startDate ? `Début des travaux : ${formatDate(startDate)}` : "",
+    duration ? `Durée estimée : ${duration}` : "",
+    endDate ? `Date limite de fin : ${formatDate(endDate)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function applyQuoteLegalDetailsMutation(
   source: NativeQuotesPayload,
   quoteId: string,
@@ -111,6 +128,10 @@ export function applyQuoteLegalDetailsMutation(
   if (input.action === "updateWorkSchedule") {
     const schedule = quoteWorkScheduleInputSchema.parse(input.schedule);
     return saveQuote(payload, quoteIndex, { ...quote, workSchedule: schedule }, actor, now);
+  }
+
+  if (input.action === "updateExecutionTerms") {
+    return saveQuote(payload, quoteIndex, { ...quote, executionTerms: input.text }, actor, now);
   }
 
   const line = quote.model.items.find((item) => item.kind === "LINE" && item.id === input.lineId);
