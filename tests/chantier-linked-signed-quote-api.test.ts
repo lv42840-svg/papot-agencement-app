@@ -25,10 +25,14 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/desktop/request-context", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@/lib/desktop/request-context")>();
-  return { ...original, requireModuleRequestContext: mock.authorize };
-});
+vi.mock("@/lib/desktop/request-context", () => ({
+  requireModuleRequestContext: mock.authorize,
+  desktopRequestErrorStatus: (code: string) => (code === "MODULE_FORBIDDEN" ? 403 : null),
+}));
+vi.mock("@/lib/chantiers/folder-lifecycle", () => ({
+  chantierStorageFolder: (site: ChantierRecord) =>
+    `Chantier/${site.launchYear}/${site.number} - ${site.name}`,
+}));
 vi.mock("@/lib/auth/permissions", () => ({ hasEffectiveSpecialPermission: async () => true }));
 vi.mock("@/lib/clients/create-repository", () => ({ createClientsRepository: async () => ({}) }));
 vi.mock("@/lib/commercial/client-integration", () => ({
