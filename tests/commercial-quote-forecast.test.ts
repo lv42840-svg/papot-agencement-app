@@ -176,3 +176,95 @@ describe("affair quote selection driving the commercial forecast", () => {
     );
   });
 });
+
+describe("lost native quotes", () => {
+  const mutate = (
+    payload: ReturnType<typeof affairPayload>,
+    action: Parameters<typeof applyCommercialMutation>[1],
+  ) => applyCommercialMutation(payload, action, actor).payload;
+
+  it("only removes the targeted quote from the forecast, without restoring it automatically", () => {
+    const source = mutate(affairPayload(), {
+      action: "setForecastQuotes",
+      caseId: affairId,
+      quoteIds: [firstId, secondId],
+    });
+    const lost = mutate(source, {
+      action: "setQuoteLost",
+      caseId: affairId,
+      quoteId: firstId,
+      lost: true,
+    });
+    const item = lost.cases[0];
+    expect(item.status).toBe(source.cases[0].status);
+    expect(item.lostQuoteIds).toEqual([firstId]);
+    expect(item.forecastQuoteIds).toEqual([secondId]);
+    expect(item.provisionHours).toEqual(source.cases[0].provisionHours);
+    expect(effectiveCommercialForecastHours(item, quotes).workshop).toBe(6);
+    expect(
+      effectiveCommercialForecastHours(
+        {
+          ...item,
+          forecastQuoteIds: [firstId, secondId],
+        },
+        quotes,
+      ).workshop,
+    ).toBe(6);
+
+    const row = buildCommercialProvisionRows(
+      lost,
+      createInitialPlanningPayload(),
+      2026,
+      2027,
+      quotes,
+    )[0];
+    expect(row.activities[1].provisionHours).toBe(6);
+    expect(() =>
+      mutate(lost, {
+        action: "setForecastQuotes",
+        caseId: affairId,
+        quoteIds: [firstId],
+      }),
+    ).toThrow("COMMERCIAL_FORECAST_QUOTE_LOST");
+
+    const restored = mutate(lost, {
+      action: "setQuoteLost",
+      caseId: affairId,
+      quoteId: firstId,
+      lost: false,
+    });
+    expect(restored.cases[0].lostQuoteIds).toEqual([]);
+    expect(restored.cases[0].forecastQuoteIds).toEqual([secondId]);
+    expect(
+      mutate(restored, {
+        action: "setForecastQuotes",
+        caseId: affairId,
+        quoteIds: [firstId, secondId],
+      }).cases[0].forecastQuoteIds,
+    ).toEqual([firstId, secondId]);
+  });
+
+  it("leaves manual hours alone and refuses to mark a retained quote", () => {
+    const source = affairPayload();
+    const marked = mutate(source, {
+      action: "setQuoteLost",
+      caseId: affairId,
+      quoteId: firstId,
+      lost: true,
+    });
+    expect(marked.cases[0].forecastQuoteIds).toBeNull();
+    expect(effectiveCommercialForecastHours(marked.cases[0], quotes).workshop).toBe(30);
+    expect(commercialSpecialPermissionForMutation({ action: "setQuoteLost" })).toBe(
+      "commercial.provision",
+    );
+    source.cases[0].retainedQuoteIds = [firstId];
+    expect(() =>
+      mutate(source, {
+        action: "setQuoteLost",
+        caseId: affairId,
+        quoteId: firstId,
+        lost: true,
+      }),
+    ).toThrow("COMMERCIAL_QUOTE_COMMITTED_CONFLICT");
+  });
+});

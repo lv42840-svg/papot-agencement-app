@@ -9,6 +9,7 @@ export function commercialSpecialPermissionForMutation(input: {
   if (
     input.action === "updateProvision" ||
     input.action === "setForecastQuotes" ||
+    input.action === "setQuoteLost" ||
     input.action === "useManualProvision"
   )
     return "commercial.provision";

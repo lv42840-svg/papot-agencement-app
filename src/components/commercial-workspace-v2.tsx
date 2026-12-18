@@ -94,6 +94,9 @@ const errors: Record<string, string> = {
     "Confirme explicitement que cette affaire démarre sans devis retenu.",
   COMMERCIAL_RETAINED_QUOTE_INVALID:
     "Un devis sélectionné n’est pas un devis figé valide de cette affaire.",
+  COMMERCIAL_QUOTE_COMMITTED_CONFLICT: "Un devis retenu, accepté ou signé ne peut pas être marqué perdu.",
+  COMMERCIAL_QUOTE_NOT_FOUND: "Ce devis n’appartient plus à cette affaire.",
+  COMMERCIAL_FORECAST_QUOTE_LOST: "Décoche Perdu avant d’inclure ce devis dans le prévisionnel.",
   COMMERCIAL_RETAINED_QUOTE_DUPLICATE: "Un même devis a été sélectionné plusieurs fois.",
   COMMERCIAL_SOURCE_TASK_ALREADY_LINKED: "Cette entrée est déjà rattachée à une affaire.",
   COMMERCIAL_DOCUMENTS_REQUIRED: "Aucun fichier à ajouter.",

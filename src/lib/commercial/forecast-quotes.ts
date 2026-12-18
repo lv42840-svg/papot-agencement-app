@@ -1,11 +1,12 @@
 import type { CommercialCase } from "./domain";
+import { isCommercialQuoteLost } from "./lost-quotes";
 import { calculateCommercialQuoteSummary } from "../quotes/commercial-summary";
 import type { NativeQuoteRecord } from "../quotes/store";
 
 export type ForecastActivityHours = { be: number; workshop: number; install: number };
 
 export function effectiveCommercialForecastHours(
-  item: Pick<CommercialCase, "provisionHours" | "forecastQuoteIds" | "id">,
+  item: Pick<CommercialCase, "provisionHours" | "forecastQuoteIds" | "lostQuoteIds" | "id">,
   quotes: readonly NativeQuoteRecord[],
 ): ForecastActivityHours {
   // null means legacy/manual mode, including all existing commercial cases.
@@ -13,7 +14,11 @@ export function effectiveCommercialForecastHours(
   const ids = new Set(item.forecastQuoteIds);
   const total = { be: 0, workshop: 0, install: 0 };
   for (const quote of quotes) {
-    if (!ids.has(quote.id) || quote.commercialCaseId !== item.id) continue;
+    if (
+      !ids.has(quote.id) ||
+      quote.commercialCaseId !== item.id ||
+      isCommercialQuoteLost(item, quote.id)
+    ) continue;
     const hours = calculateCommercialQuoteSummary(quote).soldHoursByActivity;
     total.be += hours.be;
     total.workshop += hours.workshop;

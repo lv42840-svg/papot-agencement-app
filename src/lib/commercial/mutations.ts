@@ -12,6 +12,7 @@ import {
   type CommercialPayload,
   type CommercialStatus,
 } from "./domain";
+import { isCommercialQuoteLost } from "./lost-quotes";
 
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const nullableText = (max: number) => z.string().trim().max(max).optional().default("");
@@ -101,6 +102,12 @@ export const commercialMutationSchema = z.discriminatedUnion("action", [
     action: z.literal("updateNotes"),
     caseId: z.string().uuid(),
     quoteNotes: z.string().max(12000),
+  }),
+  z.object({
+    action: z.literal("setQuoteLost"),
+    caseId: z.string().uuid(),
+    quoteId: z.string().uuid(),
+    lost: z.boolean(),
   }),
   z.object({
     action: z.literal("setForecastQuotes"),
@@ -230,6 +237,9 @@ function setActiveStatus(
   } else if (status === "CONFIRMED") {
     item.plannedInstallDate = params.plannedInstallDate ?? null;
     item.confirmedAt = now.toISOString();
+    if (params.retainedQuoteIds?.some((id) => isCommercialQuoteLost(item, id))) {
+      throw new Error("COMMERCIAL_RETAINED_QUOTE_INVALID");
+    }
     item.retainedQuoteIds = [...new Set(params.retainedQuoteIds ?? [])];
     item.reviewDate = null;
     item.expectedConfirmationDate = null;
@@ -299,6 +309,7 @@ export function applyCommercialMutation(
   input: CommercialMutation,
   actor: CommercialActor,
   now: Date = new Date(),
+  context: { quoteIdentity?: string } = {},
 ): CommercialMutationResult {
   const transitioned = applyCommercialAutomaticTransitions(
     parseCommercialPayload(rawSource),
@@ -431,6 +442,9 @@ export function applyCommercialMutation(
 
   if (input.action === "retainAdditionalQuote") {
     if (item.status !== "CONFIRMED") throw new Error("COMMERCIAL_NOT_CONFIRMED");
+    if (isCommercialQuoteLost(item, input.quoteId)) {
+      throw new Error("COMMERCIAL_RETAINED_QUOTE_INVALID");
+    }
     if (item.retainedQuoteIds.includes(input.quoteId)) {
       throw new Error("COMMERCIAL_QUOTE_ALREADY_RETAINED");
     }
@@ -560,11 +574,42 @@ export function applyCommercialMutation(
     return { payload, focusCaseId: item.id };
   }
 
+  if (input.action === "setQuoteLost") {
+    assertOpen(item);
+    const alreadyLost = isCommercialQuoteLost(item, input.quoteId);
+    if (alreadyLost === input.lost) return { payload, focusCaseId: item.id };
+    if (input.lost && item.retainedQuoteIds.includes(input.quoteId)) {
+      throw new Error("COMMERCIAL_QUOTE_COMMITTED_CONFLICT");
+    }
+    item.lostQuoteIds = input.lost
+      ? [...(item.lostQuoteIds ?? []), input.quoteId]
+      : item.lostQuoteIds?.filter((id) => id !== input.quoteId);
+    if (input.lost && item.forecastQuoteIds != null) {
+      item.forecastQuoteIds = item.forecastQuoteIds.filter((id) => id !== input.quoteId);
+    }
+    // A reactivated quote can be selected again, but is not put back into the forecast silently.
+    const identity = context.quoteIdentity ?? input.quoteId;
+    touch(item, actor, now);
+    history(
+      item,
+      actor.displayName,
+      "STATUS_CHANGED",
+      input.lost
+        ? `Devis marqué perdu (${identity}) et retiré du prévisionnel.`
+        : `Devis (${identity}) de nouveau disponible à la sélection.`,
+      now,
+    );
+    return { payload, focusCaseId: item.id };
+  }
+
   if (input.action === "setForecastQuotes") {
     assertOpen(item);
     if (item.status === "CONFIRMED") throw new Error("COMMERCIAL_ALREADY_CONFIRMED");
     if (new Set(input.quoteIds).size !== input.quoteIds.length) {
       throw new Error("COMMERCIAL_FORECAST_QUOTE_DUPLICATE");
+    }
+    if (input.quoteIds.some((id) => isCommercialQuoteLost(item, id))) {
+      throw new Error("COMMERCIAL_FORECAST_QUOTE_LOST");
     }
     item.forecastQuoteIds = [...input.quoteIds];
     touch(item, actor, now);

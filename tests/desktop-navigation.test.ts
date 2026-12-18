@@ -3,13 +3,13 @@ import { desktopNavigation } from "../src/lib/desktop/navigation";
 import { MODULE_PERMISSIONS } from "../src/lib/auth/permission-catalog";
 
 describe("desktop navigation", () => {
-  it("exposes Devis as the single top-level quotes entry", () => {
+  it("exposes Bibliothèque as the single top-level quotes entry", () => {
     const quoteEntries = desktopNavigation.filter((item) => item.moduleKey === "quotes");
 
     expect(quoteEntries).toEqual([
-      expect.objectContaining({ label: "Devis", href: "/devis", moduleKey: "quotes" }),
+      expect.objectContaining({ label: "Bibliothèque", href: "/devis", moduleKey: "quotes" }),
     ]);
-    expect(desktopNavigation.some((item) => item.label === "Bibliothèque")).toBe(false);
+    expect(desktopNavigation.some((item) => item.label === "Devis")).toBe(false);
   });
 
   it("treats Devis as an active module instead of a prepared future module", () => {

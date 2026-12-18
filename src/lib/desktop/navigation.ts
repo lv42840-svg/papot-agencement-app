@@ -24,7 +24,7 @@ export const desktopNavigation: DesktopNavigationItem[] = [
   { label: "Entrées", icon: "clipboard", href: "/entrees", moduleKey: "capture" },
   { label: "Clients", icon: "users", href: "/clients", moduleKey: "clients" },
   { label: "Commercial", icon: "commercial", href: "/commercial", moduleKey: "commercial" },
-  { label: "Devis", icon: "file", href: "/devis", moduleKey: "quotes" },
+  { label: "Bibliothèque", icon: "file", href: "/devis", moduleKey: "quotes" },
   { label: "Chantiers", icon: "folder", href: "/chantiers", moduleKey: "chantiers" },
   { label: "Planning", icon: "calendar", href: "/planning", moduleKey: "planning" },
   { label: "Heures", icon: "clock", href: "/heures", moduleKey: "planning" },

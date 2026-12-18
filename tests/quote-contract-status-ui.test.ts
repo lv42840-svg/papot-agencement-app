@@ -9,21 +9,21 @@ const detail = readFileSync(
   new URL("../src/components/quote-direct-editor.tsx", import.meta.url),
   "utf8",
 );
-const page = readFileSync(new URL("../src/app/devis/page.tsx", import.meta.url), "utf8");
+const page = readFileSync(new URL("../src/app/devis/a-valider/page.tsx", import.meta.url), "utf8");
 const retention = readFileSync(new URL("../src/lib/quotes/retention.ts", import.meta.url), "utf8");
 
 describe("quote contract status UI", () => {
-  it("shows document lifecycle and contract selection as two separate concepts", () => {
-    expect(list).toContain("quoteDocumentStatusLabel(quote.status)");
-    expect(list).toContain("quoteContractSelectionState");
-    expect(list).toContain("quoteContractSelectionLabel");
+  it("keeps document labels separate from the contract selection labels", () => {
+    expect(page).toContain("quoteDocumentStatusLabel(quote.status)");
+    expect(list).toContain("quote.statusLabel");
     expect(retention).toContain("Retenu / contrat");
     expect(retention).toContain("Non retenu / classé");
   });
 
-  it("feeds the retained quote ids from Commercial into the Devis workspace", () => {
-    expect(page).toContain("commercialStatus: affair.status");
-    expect(page).toContain("retainedQuoteIds: [...affair.retainedQuoteIds]");
+  it("only sends filtered rows to the pending workspace", () => {
+    expect(page).toContain("quoteIsPendingReview(quote, affair)");
+    expect(page).toContain("<QuotesWorkspace rows={rows} />");
+    expect(page).not.toContain("initialPayload={quotes}");
   });
 
   it("shows the contract relationship on the quote detail without changing the quote status", () => {
