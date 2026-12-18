@@ -108,6 +108,7 @@ export const commercialMutationSchema = z.discriminatedUnion("action", [
     caseId: z.string().uuid(),
     quoteId: z.string().uuid(),
     lost: z.boolean(),
+    linkedChantierId: z.string().uuid().optional(),
   }),
   z.object({
     action: z.literal("setForecastQuotes"),
@@ -309,7 +310,7 @@ export function applyCommercialMutation(
   input: CommercialMutation,
   actor: CommercialActor,
   now: Date = new Date(),
-  context: { quoteIdentity?: string } = {},
+  context: { quoteIdentity?: string; closeAfterLinkedQuoteLoss?: boolean } = {},
 ): CommercialMutationResult {
   const transitioned = applyCommercialAutomaticTransitions(
     parseCommercialPayload(rawSource),
@@ -575,7 +576,26 @@ export function applyCommercialMutation(
   }
 
   if (input.action === "setQuoteLost") {
-    assertOpen(item);
+    const canRestore =
+      !input.lost &&
+      !!input.linkedChantierId &&
+      item.status === "LOST" &&
+      item.linkedQuoteLossClosure?.quoteId === input.quoteId;
+    if (canRestore && item.linkedQuoteLossClosure) {
+      item.status = item.linkedQuoteLossClosure.previousStatus;
+      item.linkedQuoteLossClosure = undefined;
+      item.closedAt = null;
+      item.closingReason = null;
+      history(
+        item,
+        actor.displayName,
+        "REOPENED",
+        "Affaire remise dans le suivi actif, sans restaurer la charge.",
+        now,
+      );
+    } else {
+      assertOpen(item);
+    }
     const alreadyLost = isCommercialQuoteLost(item, input.quoteId);
     if (alreadyLost === input.lost) return { payload, focusCaseId: item.id };
     if (input.lost && item.retainedQuoteIds.includes(input.quoteId)) {
@@ -599,6 +619,21 @@ export function applyCommercialMutation(
         : `Devis (${identity}) de nouveau disponible à la sélection.`,
       now,
     );
+    if (
+      input.lost &&
+      input.linkedChantierId &&
+      context.closeAfterLinkedQuoteLoss &&
+      item.status !== "LOST" &&
+      item.status !== "ABANDONED"
+    ) {
+      item.linkedQuoteLossClosure = { quoteId: input.quoteId, previousStatus: item.status };
+      item.status = "LOST";
+      item.closedAt = now.toISOString();
+      item.closingReason = "Dernier devis actif marqué perdu depuis le chantier.";
+      item.forecastQuoteIds = [];
+      item.provisionHours = { be: 0, workshop: 0, install: 0 };
+      history(item, actor.displayName, "CLOSED", item.closingReason, now);
+    }
     return { payload, focusCaseId: item.id };
   }
 
@@ -680,6 +715,7 @@ export function applyCommercialMutation(
     item.reviewDate = input.reviewDate;
     item.closedAt = null;
     item.closingReason = null;
+    item.linkedQuoteLossClosure = undefined;
     item.confirmedAt = null;
     touch(item, actor, now);
     history(

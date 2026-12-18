@@ -139,6 +139,7 @@ export const chantierHistoryEventSchema = z.object({
     "TEST_MARKER_UPDATED",
     "EXTERNAL_QUOTE_LINKED",
     "EXTERNAL_QUOTE_UNLINKED",
+    "EXTERNAL_QUOTE_ACCEPTED",
   ]),
   at: isoDateTimeSchema,
   actorName: z.string().trim().min(1).max(120),

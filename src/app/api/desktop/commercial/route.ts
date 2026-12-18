@@ -5,6 +5,10 @@ import { commercialSpecialPermissionForMutation } from "@/lib/auth/action-permis
 import { hasEffectiveSpecialPermission, requireSpecialPermission } from "@/lib/auth/permissions";
 import { createClientsRepository } from "@/lib/clients/create-repository";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
+import { resolveExternalQuoteReference } from "@/lib/chantiers/external-quote-references";
+import type { ChantiersPayload } from "@/lib/chantiers/domain";
+import { withBusinessTransaction } from "@/lib/server-db/business-transaction";
+import { canCloseAfterLinkedQuoteLoss } from "@/lib/commercial/linked-quote-loss";
 import type { ClientsRepository } from "@/lib/clients/repository";
 import {
   hydrateCommercialPayloadWithCanonicalClients,
@@ -277,6 +281,11 @@ export async function POST(request: Request) {
       await requireSpecialPermission(context.user, requiredSpecialPermission);
     }
 
+    const linkedLoss = input.action === "setQuoteLost" ? input.linkedChantierId : undefined;
+    if (linkedLoss) {
+      await requireModuleRequestContext("chantiers", "WRITE");
+      await createQuotesRepository().load();
+    }
     const repository = createCommercialRepository();
     const clients = await createClientsRepository();
     const owner = {
@@ -286,6 +295,7 @@ export async function POST(request: Request) {
     };
     const actor = { userId: owner.userId, displayName: owner.displayName };
     let resolvedClient: ResolvedCommercialClient | null = null;
+    let linkedChantiers: ChantiersPayload | null = null;
 
     const buildMutation = async (
       source: CommercialPayload,
@@ -311,6 +321,7 @@ export async function POST(request: Request) {
       }
 
       let quoteIdentity: string | undefined;
+      let closeAfterLinkedQuoteLoss = false;
       if (input.action === "setQuoteLost") {
         const item = source.cases.find((candidate) => candidate.id === input.caseId);
         if (!item) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
@@ -321,6 +332,26 @@ export async function POST(request: Request) {
         if (!quote) throw new Error("COMMERCIAL_QUOTE_NOT_FOUND");
         if (input.lost && isCommercialQuoteCommitted(item, quote)) {
           throw new Error("COMMERCIAL_QUOTE_COMMITTED_CONFLICT");
+        }
+        if (linkedLoss) {
+          const sites = linkedChantiers?.chantiers ?? [];
+          const site = sites.find((candidate) => candidate.id === linkedLoss);
+          if (
+            !site ||
+            site.status !== "ACTIVE" ||
+            !site.externalQuoteRefs?.some(
+              (ref) => ref.quoteId === quote.id && ref.commercialCaseId === item.id,
+            ) ||
+            !resolveExternalQuoteReference(
+              site,
+              { cases: source.cases, quotes: quotes.quotes },
+              quote.id,
+              item.id,
+            )
+          )
+            throw new Error("CHANTIER_LINKED_QUOTE_LINK_REQUIRED");
+          closeAfterLinkedQuoteLoss =
+            input.lost && canCloseAfterLinkedQuoteLoss(item, quote.id, quotes.quotes, sites);
         }
         quoteIdentity = [
           quote.finalPdf?.quoteNumber,
@@ -336,7 +367,10 @@ export async function POST(request: Request) {
         assertForecastQuoteSelection(input.caseId, input.quoteIds, quotes.quotes);
       }
 
-      const result = applyCommercialMutation(source, input, actor, undefined, { quoteIdentity });
+      const result = applyCommercialMutation(source, input, actor, undefined, {
+        quoteIdentity,
+        closeAfterLinkedQuoteLoss,
+      });
 
       if (input.action === "create" || input.action === "updateDetails") {
         const currentItem =
@@ -370,7 +404,34 @@ export async function POST(request: Request) {
     };
 
     stage = "apply-and-save-mutation";
-    const mutation = await repository.mutate(buildMutation);
+    let closedFromChantier = false;
+    const mutation = linkedLoss
+      ? await withBusinessTransaction(async () => {
+          let saved: CommercialMutationResult | undefined;
+          await createChantiersRepository().mutate(async (sites) => {
+            linkedChantiers = sites;
+            saved = await repository.mutate(buildMutation);
+            if (
+              input.action === "setQuoteLost" &&
+              input.lost &&
+              saved.payload.cases.some(
+                (item) =>
+                  item.id === input.caseId &&
+                  item.status === "LOST" &&
+                  item.linkedQuoteLossClosure?.quoteId === input.quoteId,
+              )
+            ) {
+              await createPlanningRepository().mutate((payload) =>
+                clearPlanningProvisionForCommercialCase(payload, input.caseId),
+              );
+              closedFromChantier = true;
+            }
+            return { payload: sites, focusChantierId: linkedLoss, shouldPersist: false };
+          });
+          if (!saved) throw new Error("COMMERCIAL_MUTATION_FAILED");
+          return saved;
+        })
+      : await repository.mutate(buildMutation);
 
     if (planningProvisionMustBeCleared(input)) {
       const caseId = caseIdForMutation(input);
@@ -385,6 +446,7 @@ export async function POST(request: Request) {
       input.action === "useManualProvision" ||
       (input.action === "setQuoteLost" &&
         input.lost &&
+        !closedFromChantier &&
         mutation.payload.cases.some(
           (item) =>
             item.id === input.caseId &&

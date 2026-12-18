@@ -81,7 +81,10 @@ type PurchaseCloseWarning = {
   amountHtCents: number;
   token: string;
 };
-type CommercialSnapshot = { payload: CommercialPayload; capabilities?: { canModify: boolean } };
+type CommercialSnapshot = {
+  payload: CommercialPayload;
+  capabilities?: { canModify: boolean; canProvision?: boolean; canConfirm?: boolean };
+};
 type ClientsSnapshot = { payload: ClientsPayload; canWrite: boolean };
 type QuotesSnapshot = { payload: NativeQuotesPayload; canWrite: boolean };
 type MutationBody = Record<string, unknown> & { action: string };
@@ -133,6 +136,27 @@ const errorMessages: Record<string, string> = {
     "Ce devis est perdu, annulé, refusé ou remplacé. Choisis un devis encore utilisable.",
   CHANTIER_EXTERNAL_QUOTE_LIMIT: "Trop de devis de référence sont déjà rattachés.",
   CHANTIER_QUOTE_LINE_INVALID: "Cette ligne n'appartient pas aux devis acceptés du chantier.",
+  COMMERCIAL_QUOTE_COMMITTED_CONFLICT:
+    "Ce devis est déjà retenu, signé ou accepté. Il ne peut pas être marqué perdu.",
+  CHANTIER_LINKED_QUOTE_ALREADY_ACCEPTED: "Ce devis est déjà accepté dans son affaire d’origine.",
+  CHANTIER_LINKED_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu dans un marché.",
+  CHANTIER_LINKED_QUOTE_COMMITTED:
+    "Ce devis est déjà engagé ailleurs (prévision planifiée ou production). Il n’a pas été transféré.",
+  CHANTIER_LINKED_QUOTE_BILLING_CONFLICT:
+    "Un marché ou une facture est déjà lié à ce devis ou à ce chantier. Aucun transfert n’a été fait.",
+  CHANTIER_LINKED_QUOTE_DESTINATION_INVALID:
+    "Ce chantier n’a pas d’affaire compatible pour retenir le devis.",
+  CHANTIER_LINKED_QUOTE_LINK_REQUIRED: "Le lien avec ce devis a changé. Actualise le chantier.",
+  CHANTIER_LINKED_QUOTE_LOST: "Réactive d’abord ce devis marqué perdu.",
+  CHANTIER_LINKED_QUOTE_NOT_FINAL: "Valide d’abord le devis avant de le marquer signé.",
+  CHANTIER_LINKED_QUOTE_DOCUMENT_MISMATCH:
+    "Le PDF d’origine n’a pas pu être vérifié. Aucun transfert n’a été fait.",
+  CHANTIER_LINKED_QUOTE_CLIENT_OR_AFFAIR_INVALID:
+    "Le devis doit appartenir à une autre affaire du même client.",
+  CHANTIER_LINKED_QUOTE_SOURCE_READ_ONLY:
+    "L’affaire ou le chantier d’origine ne peut plus être modifié.",
+  CHANTIER_LINKED_QUOTE_READ_ONLY: "Seul un chantier actif peut retenir le devis.",
+  QUOTE_VERSION_CONFLICT: "Le devis a changé. Actualise la fiche et réessaie.",
   COMMERCIAL_RETAINED_QUOTE_INVALID: "Ce devis complémentaire ne peut pas être retenu.",
   COMMERCIAL_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu pour le chantier.",
   COMMERCIAL_SIGNED_QUOTE_LOST: "Décoche Perdu dans l’affaire avant d’associer un PDF signé.",
@@ -360,6 +384,35 @@ export function ChantierWorkspace({
     }
   }
 
+  async function retainLinkedSignedQuote(quoteId: string) {
+    const quote = quotesSnapshot?.payload.quotes.find((item) => item.id === quoteId);
+    if (!chantier || !quote || busy) return false;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(
+        `/api/desktop/chantiers/${encodeURIComponent(chantier.id)}/linked-quote`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ quoteId, expectedUpdatedAt: quote.updatedAt }),
+        },
+      );
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "CHANTIER_EXTERNAL_QUOTE_SIGN_FAILED");
+      await load();
+      setNotice("Devis existant marqué signé et retenu pour ce chantier.");
+      return true;
+    } catch (mutationError) {
+      const code = mutationError instanceof Error ? mutationError.message : "";
+      setError(errorMessages[code] ?? "Impossible de retenir ce devis comme signé.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading && !chantiersSnapshot) {
     return (
       <div className="chantierLoading">
@@ -551,11 +604,33 @@ export function ChantierWorkspace({
                         chantier.status !== "CANCELLED"
                       }
                       canManageSignature={!!commercialSnapshot.capabilities?.canModify}
+                      canDecideLost={!!commercialSnapshot.capabilities?.canProvision}
+                      canRetainSigned={
+                        !!commercialSnapshot.capabilities?.canConfirm &&
+                        quotesSnapshot.canWrite &&
+                        chantier.status === "ACTIVE"
+                      }
                       busy={busy}
                       mutate={mutate}
                       onSignedPdf={(affair, quoteId, file) =>
                         uploadSignedQuote(quoteId, file, affair, chantier.id)
                       }
+                      onSetLost={(affair, quoteId, lost) =>
+                        mutateCommercial(
+                          {
+                            action: "setQuoteLost",
+                            caseId: affair.id,
+                            quoteId,
+                            lost,
+                            expectedUpdatedAt: affair.updatedAt,
+                            linkedChantierId: chantier.id,
+                          },
+                          lost
+                            ? "Devis marqué perdu, hors prévisionnel et hors sélection."
+                            : "Devis à nouveau disponible.",
+                        )
+                      }
+                      onRetainSigned={retainLinkedSignedQuote}
                     />
                   ) : null}
                   <details className="chantierAdminBlock" open={showQuoteHistory || undefined}>

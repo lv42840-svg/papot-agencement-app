@@ -33,7 +33,14 @@ export async function GET(request: Request, context: RouteContext) {
     if (!item) {
       return NextResponse.json({ error: "COMMERCIAL_CASE_NOT_FOUND" }, { status: 404 });
     }
-    const document = item.documents.find((candidate) => candidate.id === documentId);
+    const document =
+      item.documents.find((candidate) => candidate.id === documentId) ??
+      payload.cases
+        .flatMap((affair) => affair.documents)
+        .find(
+          (candidate) =>
+            candidate.id === documentId && candidate.previousCommercialCaseId === item.id,
+        );
     if (!document) {
       return NextResponse.json({ error: "COMMERCIAL_DOCUMENT_NOT_FOUND" }, { status: 404 });
     }

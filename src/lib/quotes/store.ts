@@ -54,6 +54,8 @@ export const nativeQuoteRecordSchema = z
   .object({
     id: z.string().uuid(),
     commercialCaseId: z.string().uuid(),
+    // Internal provenance; original quote numbering and immutable customer PDF are unchanged.
+    transferredFromCommercialCaseId: z.string().uuid().optional(),
     quoteKind: z.enum(["STANDARD", "TS"]).default("STANDARD"),
     variantName: z.string().trim().min(1).max(120),
     version: quoteVersionSchema,

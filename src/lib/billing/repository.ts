@@ -9,6 +9,7 @@ type BillingTransform = (payload: BillingPayload) => BillingPayload | Promise<Bi
 
 export type BillingRepository = {
   load(): Promise<BillingPayload>;
+  withLockedSnapshot<T>(read: (payload: BillingPayload) => Promise<T>): Promise<T>;
   mutate(transform: BillingTransform): Promise<BillingPayload>;
 };
 
@@ -17,6 +18,13 @@ export function createBillingRepository(): BillingRepository {
     return {
       async load() {
         return readLocalSnapshot(RESOURCE_KEY, parseBillingPayload).payload;
+      },
+      withLockedSnapshot(read) {
+        return mutateLocalSnapshot(RESOURCE_KEY, parseBillingPayload, async ({ payload }) => ({
+          payload,
+          persist: false,
+          result: await read(payload),
+        }));
       },
       mutate(transform) {
         return mutateLocalSnapshot(RESOURCE_KEY, parseBillingPayload, async ({ payload }) => {
@@ -36,6 +44,17 @@ export function createBillingRepository(): BillingRepository {
         "SELECT payload FROM papot_billing_state WHERE scope = 'global'",
       );
       return parseBillingPayload(result.rows[0]?.payload);
+    },
+    async withLockedSnapshot(read) {
+      await initialize;
+      return withServerDbTransaction(async (client) => {
+        const result = await client.query<{ payload: unknown }>(
+          "SELECT payload FROM papot_billing_state WHERE scope = 'global' FOR UPDATE",
+        );
+        const row = result.rows[0];
+        if (!row) throw new Error("BILLING_STORAGE_NOT_INITIALIZED");
+        return read(parseBillingPayload(row.payload));
+      }, pool);
     },
     async mutate(transform) {
       await initialize;
