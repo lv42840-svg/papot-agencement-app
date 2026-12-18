@@ -20,13 +20,10 @@ const quotesRoute = readFileSync(
 );
 
 describe("quote legal details UI", () => {
-  it("affiche les trois données travaux dans le devis", () => {
-    expect(legalEditor).toContain("Début des travaux");
-    expect(legalEditor).toContain("Durée prévisionnelle");
-    expect(legalEditor).toContain("Fin / date limite des travaux");
-    expect(legalEditor).toContain(
-      "Début, durée et fin / date limite des travaux sont obligatoires.",
-    );
+  it("affiche un seul champ de délais facultatif pour le devis et garde la TVA", () => {
+    expect(legalEditor).toContain("Délais d’exécution (facultatif)");
+    expect(legalEditor).toContain('action: "updateExecutionTerms"');
+    expect(legalEditor).toContain("invoice && (!startDate");
     expect(directEditor).toContain("<QuoteLegalDetailsEditor");
   });
 

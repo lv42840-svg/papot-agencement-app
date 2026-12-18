@@ -5,7 +5,7 @@ import {
   expectedQuoteRevision,
   quoteConcurrencyStatus,
 } from "@/lib/quotes/concurrency";
-import { quoteEditorRequest } from "@/lib/quotes/editor-request";
+import { isDirectInvoiceEditor, quoteEditorRequest } from "@/lib/quotes/editor-request";
 import {
   applyQuoteLegalDetailsMutation,
   quoteLegalDetailsMutationSchema,
@@ -22,6 +22,9 @@ export async function PATCH(
     const { quoteId } = await params;
     const input = quoteLegalDetailsMutationSchema.parse(await request.json());
     const { context: context, repository } = await quoteEditorRequest(request, "WRITE");
+    if (input.action === "updateExecutionTerms" && isDirectInvoiceEditor(request)) {
+      throw new Error("QUOTE_LEGAL_DETAILS_INVALID");
+    }
     const expectedRevision = expectedQuoteRevision(request);
     const mutation = await repository.mutate((payload) => {
       assertQuoteRevision(payload, quoteId, expectedRevision);

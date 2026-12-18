@@ -7,8 +7,7 @@ import type { NativeQuoteRecord } from "@/lib/quotes/store";
 
 const previewErrors: Record<string, string> = {
   QUOTE_VERSION_CONFLICT: "Ce devis a été modifié ailleurs. Recharge-le avant de rouvrir l’aperçu.",
-  QUOTE_PREVIEW_INCOMPLETE:
-    "Complète les dates, la durée des travaux et les autres informations requises pour le PDF.",
+  QUOTE_PREVIEW_INCOMPLETE: "Complète les informations requises pour générer le PDF du devis.",
   QUOTE_PREVIEW_PRICING:
     "Vérifie les options et les ajustements de chiffrage avant de générer le PDF.",
   AUTH_REQUIRED: "Reconnecte-toi pour afficher le PDF.",

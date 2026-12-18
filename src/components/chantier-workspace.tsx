@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChantierOperationalWorkspace } from "@/components/chantier-operational-workspace";
+import { ChantierExternalQuotes } from "@/components/chantier-external-quotes";
 import { TestDataMarker } from "@/components/test-data-marker";
 import { ChantierProfitabilityPanel } from "@/components/chantier-profitability-panel";
 import { ChantierBillingTab } from "@/components/chantier-billing-tab";
@@ -125,6 +126,12 @@ const errorMessages: Record<string, string> = {
   CHANTIER_TS_REQUIRED: "Choisis un TS existant.",
   CHANTIER_TS_ALREADY_LINKED: "Ce TS est déjà rattaché à un devis.",
   CHANTIER_QUOTE_LINE_REQUIRED: "Choisis une vraie ligne d'un devis accepté.",
+  CHANTIER_EXTERNAL_QUOTE_NOT_FOUND: "Ce devis n’est plus disponible.",
+  CHANTIER_EXTERNAL_QUOTE_CLIENT_OR_AFFAIR_INVALID:
+    "Choisis un devis d’une autre affaire du même client que le chantier.",
+  CHANTIER_EXTERNAL_QUOTE_INACTIVE:
+    "Ce devis est perdu, annulé, refusé ou remplacé. Choisis un devis encore utilisable.",
+  CHANTIER_EXTERNAL_QUOTE_LIMIT: "Trop de devis de référence sont déjà rattachés.",
   CHANTIER_QUOTE_LINE_INVALID: "Cette ligne n'appartient pas aux devis acceptés du chantier.",
   COMMERCIAL_RETAINED_QUOTE_INVALID: "Ce devis complémentaire ne peut pas être retenu.",
   COMMERCIAL_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu pour le chantier.",
@@ -521,35 +528,58 @@ export function ChantierWorkspace({
             mutateCommercial={mutateCommercial}
             quoteHistory={
               quotesSnapshot ? (
-                <details className="chantierAdminBlock" open={showQuoteHistory || undefined}>
-                  <summary>Tous les devis du chantier</summary>
-                  {chantierQuotes.length ? (
-                    <div className="chantierDocuments">
-                      {[...chantierQuotes]
-                        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-                        .map((quote) => (
-                          <ChantierQuoteRow
-                            key={quote.id}
-                            quote={quote}
-                            commercialCase={commercialCase}
-                            busy={busy}
-                            canUploadSignedQuote={canUploadSignedQuote}
-                            uploadSignedQuote={uploadSignedQuote}
+                <>
+                  {commercialSnapshot ? (
+                    <ChantierExternalQuotes
+                      key={chantier.id}
+                      chantier={chantier}
+                      data={{
+                        cases: commercialSnapshot.payload.cases,
+                        quotes: quotesSnapshot.payload.quotes,
+                      }}
+                      canModify={
+                        chantiersSnapshot.capabilities.canModify &&
+                        chantier.status !== "ARCHIVED" &&
+                        chantier.status !== "CANCELLED"
+                      }
+                      busy={busy}
+                      mutate={mutate}
+                    />
+                  ) : null}
+                  <details className="chantierAdminBlock" open={showQuoteHistory || undefined}>
+                    <summary>Tous les devis du chantier</summary>
+                    {chantierQuotes.length ? (
+                      <div className="chantierDocuments">
+                        {[...chantierQuotes]
+                          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                          .map((quote) => (
+                            <ChantierQuoteRow
+                              key={quote.id}
+                              quote={quote}
+                              commercialCase={commercialCase}
+                              busy={busy}
+                              canUploadSignedQuote={canUploadSignedQuote}
+                              uploadSignedQuote={uploadSignedQuote}
+                            />
+                          ))}
+                      </div>
+                    ) : (
+                      <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
+                    )}
+                    {commercialCase && legacySignedQuotes.length > 0 ? (
+                      <div className="chantierDocuments">
+                        <strong>Devis signés sans version associée</strong>
+                        {legacySignedQuotes.map((document) => (
+                          <DocumentRow
+                            key={document.id}
+                            item={commercialCase}
+                            document={document}
                           />
                         ))}
-                    </div>
-                  ) : (
-                    <p>Aucun devis créé dans Papot n’est lié à ce chantier.</p>
-                  )}
-                  {commercialCase && legacySignedQuotes.length > 0 ? (
-                    <div className="chantierDocuments">
-                      <strong>Devis signés sans version associée</strong>
-                      {legacySignedQuotes.map((document) => (
-                        <DocumentRow key={document.id} item={commercialCase} document={document} />
-                      ))}
-                    </div>
-                  ) : null}
-                </details>
+                      </div>
+                    ) : null}
+                  </details>
+                </>
               ) : null
             }
           />

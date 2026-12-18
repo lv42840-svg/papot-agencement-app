@@ -232,6 +232,15 @@ export async function POST(request: Request) {
       await requireSpecialPermission(context.user, requiredSpecialPermission);
     }
 
+    if (input.action === "linkExternalQuote" || input.action === "unlinkExternalQuote") {
+      await Promise.all([
+        requireModuleRequestContext("quotes", "READ"),
+        requireModuleRequestContext("commercial", "READ"),
+      ]);
+    }
+    const loadQuoteData =
+      mutationNeedsCommercialOrigin(input) || input.action === "linkExternalQuote";
+
     const repository = createChantiersRepository(context);
     const owner = {
       userId: context.user.id,
@@ -239,13 +248,9 @@ export async function POST(request: Request) {
       displayName: context.user.displayName,
     };
     const actor = { userId: owner.userId, displayName: owner.displayName };
-    const commercialRepository = mutationNeedsCommercialOrigin(input)
-      ? createCommercialRepository()
-      : null;
+    const commercialRepository = loadQuoteData ? createCommercialRepository() : null;
     const commercial = commercialRepository ? await commercialRepository.load() : null;
-    const quotes = mutationNeedsCommercialOrigin(input)
-      ? await createQuotesRepository().load()
-      : null;
+    const quotes = loadQuoteData ? await createQuotesRepository().load() : null;
 
     // The Pennylane reconciliation is not connected yet: all active BC allocations
     // are unverified. Require an explicit keep/remove decision before closing.
@@ -347,7 +352,13 @@ export async function POST(request: Request) {
         }
       }
 
-      return applyChantierMutation(payload, normalizedInput, actor);
+      return applyChantierMutation(
+        payload,
+        normalizedInput,
+        actor,
+        undefined,
+        commercial && quotes ? { cases: commercial.cases, quotes: quotes.quotes } : undefined,
+      );
     });
 
     if (

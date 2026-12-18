@@ -183,6 +183,7 @@ export function duplicateQuote(
     commercialCaseId,
     quoteKind: isNewAffair ? "STANDARD" : draft.quoteKind,
     internalNotes: isNewAffair ? "" : draft.internalNotes,
+    executionTerms: isNewAffair ? null : draft.executionTerms,
     workSchedule: isNewAffair
       ? { startDate: null, duration: "", endDate: null }
       : draft.workSchedule,

@@ -267,17 +267,21 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     (await page.request.get(previewPath, { headers: { "If-Match": '"stale"' } })).status(),
   ).toBe(409);
   await page.getByRole("button", { name: "Aperçu PDF", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Complète les dates" })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Complète les informations requises" }),
+  ).toBeVisible();
 
   await post("/api/admin/company-profile", { name: "PAPOT Test" });
-  const schedule = await page.request.patch(`/api/desktop/quotes/${quoteId}/legal`, {
-    headers: { "If-Match": `"${(await readQuote()).updatedAt}"` },
-    data: {
-      action: "updateWorkSchedule",
-      schedule: { startDate: "2026-12-10", endDate: "2026-12-12", duration: "3 jours" },
-    },
-  });
-  expect(schedule.ok(), await schedule.text()).toBeTruthy();
+  const executionTerms = page.getByLabel("Délais d’exécution (facultatif)");
+  await expect(page.getByLabel("Début des travaux")).toHaveCount(0);
+  await executionTerms.fill("Pose sous 4 semaines après validation");
+  await page.getByRole("button", { name: "Enregistrer les délais" }).click();
+  await expect(page.getByText("Délais d’exécution enregistrés.")).toBeVisible();
+  expect((await readQuote()).executionTerms).toBe("Pose sous 4 semaines après validation");
+  await executionTerms.fill("");
+  await page.getByRole("button", { name: "Enregistrer les délais" }).click();
+  await expect(page.getByText("Délais d’exécution enregistrés.")).toBeVisible();
+  expect((await readQuote()).executionTerms).toBe("");
   await page.reload();
   const savedQuote = await readQuote();
   const pdfResponse = page.waitForResponse(

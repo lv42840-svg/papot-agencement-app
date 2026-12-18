@@ -1,3 +1,4 @@
+import { MAX_EXTERNAL_QUOTE_REFERENCES } from "./external-quote-references";
 import { z } from "zod";
 
 const isoDateTimeSchema = z.string().datetime({ offset: true });
@@ -136,6 +137,8 @@ export const chantierHistoryEventSchema = z.object({
     "ARCHIVED",
     "UNARCHIVED",
     "TEST_MARKER_UPDATED",
+    "EXTERNAL_QUOTE_LINKED",
+    "EXTERNAL_QUOTE_UNLINKED",
   ]),
   at: isoDateTimeSchema,
   actorName: z.string().trim().min(1).max(120),
@@ -148,6 +151,11 @@ export const chantierRecordSchema = z.object({
   clientId: z.string().uuid().optional(),
   sourceEntryId: z.string().uuid().nullable(),
   initialRetainedQuoteIds: z.array(z.string().uuid()).max(1000).default([]),
+  // Consultative references only. Never include these in contractual or production totals.
+  externalQuoteRefs: z
+    .array(z.object({ quoteId: z.string().uuid(), commercialCaseId: z.string().uuid() }))
+    .max(MAX_EXTERNAL_QUOTE_REFERENCES)
+    .optional(),
   number: nullableText(80),
   reference: nullableText(160),
   name: z.string().trim().min(1).max(240),

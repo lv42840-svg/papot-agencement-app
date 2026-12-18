@@ -4,7 +4,11 @@ import { useDirectInvoiceMode, useQuoteEditorApi } from "./quote-editor-mode";
 
 import { CheckCircle2, Percent, Save, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { quoteHasCompleteWorkSchedule, resolveQuoteLineVatRate } from "@/lib/quotes/legal-details";
+import {
+  quoteExecutionTermsInput,
+  quoteHasCompleteWorkSchedule,
+  resolveQuoteLineVatRate,
+} from "@/lib/quotes/legal-details";
 import type { QuoteLine } from "@/lib/quotes/model";
 import { quoteRevisionHeaders } from "@/lib/quotes/concurrency";
 import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
@@ -54,6 +58,7 @@ export function QuoteLegalDetailsEditor({
   const [startDate, setStartDate] = useState(quote.workSchedule.startDate ?? "");
   const [duration, setDuration] = useState(quote.workSchedule.duration);
   const [endDate, setEndDate] = useState(quote.workSchedule.endDate ?? "");
+  const [executionTerms, setExecutionTerms] = useState(() => quoteExecutionTermsInput(quote));
   const [rates, setRates] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       lines.map((line) => [line.id, rateInput(resolveQuoteLineVatRate(quote, line.id))]),
@@ -69,6 +74,7 @@ export function QuoteLegalDetailsEditor({
     setStartDate(quote.workSchedule.startDate ?? "");
     setDuration(quote.workSchedule.duration);
     setEndDate(quote.workSchedule.endDate ?? "");
+    setExecutionTerms(quoteExecutionTermsInput(quote));
     setRates(
       Object.fromEntries(
         lines.map((line) => [line.id, rateInput(resolveQuoteLineVatRate(quote, line.id))]),
@@ -97,7 +103,7 @@ export function QuoteLegalDetailsEditor({
 
   async function saveSchedule() {
     if (!editable || savingSchedule) return;
-    if (!startDate || !duration.trim() || !endDate) {
+    if (invoice && (!startDate || !duration.trim() || !endDate)) {
       setError("Début, durée et fin / date limite des travaux sont obligatoires.");
       return;
     }
@@ -105,11 +111,13 @@ export function QuoteLegalDetailsEditor({
     setError("");
     setNotice("");
     try {
-      await patch({
-        action: "updateWorkSchedule",
-        schedule: { startDate, duration, endDate },
-      });
-      setNotice("Début, durée et fin des travaux enregistrés.");
+      if (invoice) {
+        await patch({ action: "updateWorkSchedule", schedule: { startDate, duration, endDate } });
+        setNotice("Début, durée et fin des travaux enregistrés.");
+      } else {
+        await patch({ action: "updateExecutionTerms", text: executionTerms });
+        setNotice("Délais d’exécution enregistrés.");
+      }
     } catch (saveError) {
       setError(
         errorLabel(saveError instanceof Error ? saveError.message : "QUOTE_LEGAL_UPDATE_FAILED"),
@@ -172,41 +180,59 @@ export function QuoteLegalDetailsEditor({
             exceptions restent attachées à chaque ligne.
           </p>
         </div>
-        <span className={`quoteLegalStatus${scheduleReady ? " isReady" : " isMissing"}`}>
-          {scheduleReady ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
-          {scheduleReady ? "Délais renseignés" : "Délais à compléter"}
-        </span>
+        {invoice ? (
+          <span className={`quoteLegalStatus${scheduleReady ? " isReady" : " isMissing"}`}>
+            {scheduleReady ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
+            {scheduleReady ? "Délais renseignés" : "Délais à compléter"}
+          </span>
+        ) : null}
       </div>
 
-      <div className="quoteLegalSchedule">
-        <label>
-          <span>Début des travaux</span>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-            disabled={!editable || savingSchedule}
-          />
-        </label>
-        <label>
-          <span>Durée prévisionnelle</span>
-          <input
-            value={duration}
-            onChange={(event) => setDuration(event.target.value)}
-            placeholder="Ex. 3 semaines"
-            maxLength={240}
-            disabled={!editable || savingSchedule}
-          />
-        </label>
-        <label>
-          <span>Fin / date limite des travaux</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(event) => setEndDate(event.target.value)}
-            disabled={!editable || savingSchedule}
-          />
-        </label>
+      <div className={`quoteLegalSchedule${invoice ? "" : " isFreeText"}`}>
+        {invoice ? (
+          <>
+            <label>
+              <span>Début des travaux</span>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+                disabled={!editable || savingSchedule}
+              />
+            </label>
+            <label>
+              <span>Durée prévisionnelle</span>
+              <input
+                value={duration}
+                onChange={(event) => setDuration(event.target.value)}
+                placeholder="Ex. 3 semaines"
+                maxLength={240}
+                disabled={!editable || savingSchedule}
+              />
+            </label>
+            <label>
+              <span>Fin / date limite des travaux</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(event) => setEndDate(event.target.value)}
+                disabled={!editable || savingSchedule}
+              />
+            </label>
+          </>
+        ) : (
+          <label>
+            <span>Délais d’exécution (facultatif)</span>
+            <input
+              type="text"
+              value={executionTerms}
+              onChange={(event) => setExecutionTerms(event.target.value)}
+              placeholder="Ex. Intervention sous 4 semaines après validation du devis"
+              maxLength={500}
+              disabled={!editable || savingSchedule}
+            />
+          </label>
+        )}
         {editable ? (
           <button
             className="primaryButton quoteLegalSaveSchedule"
@@ -362,6 +388,9 @@ export function QuoteLegalDetailsEditor({
           gap: 10px;
           align-items: end;
         }
+        .quoteLegalSchedule.isFreeText {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
         .quoteLegalSchedule label {
           display: grid;
           gap: 5px;
@@ -502,6 +531,7 @@ export function QuoteLegalDetailsEditor({
         }
         @media (max-width: 900px) {
           .quoteLegalSchedule,
+          .quoteLegalSchedule.isFreeText,
           .quoteVatRow {
             grid-template-columns: 1fr;
           }

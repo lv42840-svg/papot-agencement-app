@@ -129,6 +129,21 @@ describe("quote lifecycle", () => {
     expect(variant).toMatchObject({ variantName: "Variante A", version: 1, status: "DRAFT" });
   });
 
+  it("recopie le délai libre dans une version, une variante et une copie de la même affaire", () => {
+    const source = draft();
+    const [original] = source.quotes;
+    original.executionTerms = "Pose dans 4 semaines";
+    for (const result of [
+      createQuoteVersion(source, original.id, actor),
+      createQuoteVariant(source, original.id, actor),
+      duplicateQuote(source, original.id, actor),
+    ]) {
+      expect(
+        result.payload.quotes.find((quote) => quote.id === result.focusQuoteId)?.executionTerms,
+      ).toBe(original.executionTerms);
+    }
+  });
+
   it.each(["ACCEPTED", "SUPERSEDED"] as const)(
     "repart d’un devis %s sans reprendre le PDF, le client ni les dates de travaux",
     (status) => {
@@ -138,6 +153,7 @@ describe("quote lifecycle", () => {
       original.finalPdf = finalPdf();
       original.workSchedule.startDate = "2026-09-20";
       original.workSchedule.duration = "ancienne durée";
+      original.executionTerms = "Délais du chantier précédent";
       const otherAffair = "66666666-6666-4666-8666-666666666666";
       const otherClient = "77777777-7777-4777-8777-777777777777";
       const draftId = "88888888-8888-4888-8888-888888888888";
@@ -159,6 +175,7 @@ describe("quote lifecycle", () => {
         pricingConfig: original.pricingConfig,
         taxConfig: original.taxConfig,
         workSchedule: { startDate: null, duration: "", endDate: null },
+        executionTerms: null,
         model: {
           id: draftId,
           clientId: otherClient,

@@ -137,6 +137,7 @@ function replaceFirstTokenInParagraph(
 export function replaceWordXmlScalarTokens(
   xml: string,
   values: Readonly<Record<string, string>>,
+  finalizeParagraph?: (original: string, filled: string) => string,
 ): WordScalarReplacementResult {
   const replacementCounts = new Map<string, number>();
   for (const key of Object.keys(values)) replacementCounts.set(key, 0);
@@ -157,7 +158,7 @@ export function replaceWordXmlScalarTokens(
       if (guard >= 100) throw new Error(`QUOTE_WORD_V2_SCALAR_REPLACEMENT_LOOP:${key}`);
     }
 
-    return paragraph;
+    return finalizeParagraph ? finalizeParagraph(originalParagraph, paragraph) : paragraph;
   });
 
   return { xml: nextXml, replacementCounts };
@@ -1157,13 +1158,68 @@ export function renderQuoteWordV2Options(
   );
 }
 
+const WORK_SCHEDULE_START_LINE =
+  "Début des travaux le : {{travaux_debut}} - Durée estimée à : {{travaux_duree}}";
+const WORK_SCHEDULE_END_LINE = "Date limite de fin de chantier le : {{travaux_fin_limite}}";
+
+const WORK_SCHEDULE_KEYS = ["travaux_debut", "travaux_duree", "travaux_fin_limite"] as const;
+
+function workScheduleParagraphFinalizer(
+  values: QuoteWordV2ScalarData,
+  executionTerms?: string | null,
+) {
+  const text = executionTerms?.replace(/\s*\r?\n\s*/g, " ").trim();
+  let wroteExecutionTerms = false;
+
+  return (original: string, filled: string) => {
+    const raw = wordTextNodes(original)
+      .map((node) => node.text)
+      .join("");
+    const tokens = [...raw.matchAll(/\{\{([A-Za-z0-9_]+)\}\}/g)].map((match) => match[1]);
+    const scheduleTokens = WORK_SCHEDULE_KEYS.filter((key) => tokens.includes(key));
+    if (scheduleTokens.length === 0) return filled;
+    const scheduleOnly = tokens.every((token) => scheduleTokens.some((key) => key === token));
+    const isStartLine = raw.trim() === WORK_SCHEDULE_START_LINE;
+    const isEndLine = raw.trim() === WORK_SCHEDULE_END_LINE;
+
+    if (text !== undefined) {
+      // A custom template may combine date tokens with other fields. Preserve those fields.
+      const remaining = scheduleOnly ? (isStartLine || isEndLine ? "" : "<w:p/>") : filled;
+      if (!text || wroteExecutionTerms) return remaining;
+      wroteExecutionTerms = true;
+      const label = `Délais d’exécution : ${text}`;
+      return scheduleOnly
+        ? replaceFirstTokenInParagraph(original, raw, label).paragraph
+        : filled + paragraphXml(textToWordRuns(label, ""), { align: "right" });
+    }
+
+    if (isStartLine && (!values.travaux_debut || !values.travaux_duree)) {
+      const parts = [
+        values.travaux_debut ? `Début des travaux le : ${values.travaux_debut}` : "",
+        values.travaux_duree ? `Durée estimée à : ${values.travaux_duree}` : "",
+      ].filter(Boolean);
+      return parts.length
+        ? replaceFirstTokenInParagraph(original, raw, parts.join(" - ")).paragraph
+        : "";
+    }
+    if (isEndLine && !values.travaux_fin_limite) return "";
+    if (scheduleOnly && scheduleTokens.every((key) => !values[key])) return "<w:p/>";
+    return filled;
+  };
+}
+
 export function renderQuoteWordV2Scalars(
   template: Uint8Array,
   scalarData: QuoteWordV2ScalarData,
+  executionTerms?: string | null,
 ): Uint8Array {
   const entries = readZipArchive(template);
+  const values =
+    executionTerms == null
+      ? scalarData
+      : { ...scalarData, travaux_debut: "", travaux_duree: "", travaux_fin_limite: "" };
   const totalReplacementCounts = new Map<string, number>();
-  for (const key of Object.keys(scalarData)) totalReplacementCounts.set(key, 0);
+  for (const key of Object.keys(values)) totalReplacementCounts.set(key, 0);
 
   const renderedEntries = entries.map((entry) => {
     if (!isWordXmlEntry(entry.name)) return entry;
@@ -1171,7 +1227,10 @@ export function renderQuoteWordV2Scalars(
     const xml = Buffer.from(entry.data).toString("utf8");
     const rendered = replaceWordXmlScalarTokens(
       xml,
-      scalarData as unknown as Readonly<Record<string, string>>,
+      values as unknown as Readonly<Record<string, string>>,
+      entry.name === "word/document.xml"
+        ? workScheduleParagraphFinalizer(values, executionTerms)
+        : undefined,
     );
     for (const [key, count] of rendered.replacementCounts) {
       totalReplacementCounts.set(key, (totalReplacementCounts.get(key) ?? 0) + count);
