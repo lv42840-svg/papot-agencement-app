@@ -93,7 +93,7 @@ function sourceCase(): CommercialCase {
     retainedQuoteIds: [],
     documents: [originalDocument],
     history: [],
-  } as CommercialCase;
+  } as unknown as CommercialCase;
 }
 
 function sourceChantier(status: ChantierRecord["status"] = "ACTIVE"): ChantierRecord {
