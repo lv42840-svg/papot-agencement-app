@@ -22,6 +22,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { EntryLinkEditor } from "./entry-link-editor";
 import { TaskCommercialBridge } from "@/components/task-commercial-bridge";
 import {
   isAssignedOverdue,
@@ -65,6 +66,9 @@ const errorMessages: Record<string, string> = {
   ENTRIES_REQUEST_INVALID: "Les informations envoyées sont incomplètes ou invalides.",
   QUALIFICATION_FORBIDDEN: "Tu n’as pas le droit de qualifier cette entrée.",
   TAG_ADMIN_FORBIDDEN: "Tu n’as pas le droit de gérer les tags.",
+  CHANTIER_NOT_FOUND: "Ce chantier n’est plus actif ou n’existe plus.",
+  CLIENT_NOT_FOUND: "Ce client n’est plus disponible.",
+  COMMERCIAL_CASE_NOT_FOUND: "Cette affaire n’est plus disponible.",
   ENTRY_NOT_FOUND: "Cette entrée n'existe plus.",
   ENTRY_NOT_TO_QUALIFY: "Cette entrée a déjà quitté la boîte À qualifier.",
   ENTRY_NOT_ASSIGNED_TO_ACTOR: "Cette action est affectée à une autre personne.",
@@ -109,10 +113,11 @@ function attentionText(entry: EntryRecord): string | null {
   return `Remontée à partir du ${formatDateTime(qualificationAttentionAt(entry).toISOString())}`;
 }
 
-export function EntriesWorkspace() {
+export function EntriesWorkspace({ focusEntryId }: { focusEntryId?: string }) {
   const [snapshot, setSnapshot] = useState<EntriesApiSnapshot | null>(null);
   const [tab, setTab] = useState<EntriesTab>("TO_QUALIFY");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(focusEntryId ?? null);
+  const initialFocus = useRef(focusEntryId);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +131,14 @@ export function EntriesWorkspace() {
       const body = (await response.json()) as EntriesApiSnapshot & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "ENTRIES_LOAD_FAILED");
       setSnapshot(body);
+      if (initialFocus.current) {
+        const requested = body.payload.entries.find((entry) => entry.id === initialFocus.current);
+        initialFocus.current = undefined;
+        if (requested) {
+          setTab(requested.status);
+          setSelectedId(requested.id);
+        }
+      }
     } catch (loadError) {
       const code = loadError instanceof Error ? loadError.message : "ENTRIES_LOAD_FAILED";
       setError(errorMessages[code] ?? "Impossible de charger les entrées pour le moment.");
@@ -1226,7 +1239,28 @@ function EntryDetail({
       ) : null}
 
       {detailTab === "AFFAIR" ? (
-        <TaskCommercialBridge task={entry} description={description} nextAction={nextAction} />
+        <>
+          {capabilities.canQualify || canActAssigned ? (
+            <EntryLinkEditor
+              key={`${entry.id}:${entry.clientId}:${entry.chantierId}:${entry.commercialCaseId}`}
+              entry={entry}
+              busy={busy}
+              onSave={(link) =>
+                void mutate(
+                  {
+                    action: "updateLink",
+                    entryId: entry.id,
+                    clientId: link.clientId || null,
+                    commercialCaseId: link.commercialCaseId || null,
+                    chantierId: link.chantierId || null,
+                  },
+                  "Rattachement enregistré.",
+                )
+              }
+            />
+          ) : null}
+          <TaskCommercialBridge task={entry} description={description} nextAction={nextAction} />
+        </>
       ) : null}
 
       {detailTab === "ATTACHMENTS" ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { EntryLinkFields, type EntryLink, type EntryLinkContext } from "./entry-link-fields";
 import {
   AlertTriangle,
   Camera,
@@ -10,7 +11,7 @@ import {
   Send,
   WifiOff,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   draftToJsonPayload,
   listOfflineEntries,
@@ -19,15 +20,7 @@ import {
   type OfflineEntryDraft,
 } from "@/lib/mobile/offline-entry-queue";
 
-type ContextPayload = {
-  clients: Array<{ id: string; name: string }>;
-  cases: Array<{
-    id: string;
-    name: string;
-    clientId: string | null;
-    clientName: string;
-    status: string;
-  }>;
+type ContextPayload = EntryLinkContext & {
   tags: Array<{ id: string; label: string; active: boolean; sortOrder: number }>;
   error?: string;
 };
@@ -37,8 +30,11 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
   const [rawText, setRawText] = useState("");
   const [priority, setPriority] = useState<"NORMAL" | "URGENT">("NORMAL");
   const [tagIds, setTagIds] = useState<string[]>([]);
-  const [clientId, setClientId] = useState("");
-  const [commercialCaseId, setCommercialCaseId] = useState("");
+  const [link, setLink] = useState<EntryLink>({
+    clientId: "",
+    commercialCaseId: "",
+    chantierId: "",
+  });
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,17 +107,6 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
     };
   }, [refreshQueuedCount, syncQueuedEntries]);
 
-  const visibleCases = useMemo(() => {
-    const all = context?.cases ?? [];
-    return clientId ? all.filter((item) => item.clientId === clientId) : all;
-  }, [clientId, context?.cases]);
-
-  function chooseCase(caseId: string) {
-    setCommercialCaseId(caseId);
-    const selected = context?.cases.find((item) => item.id === caseId);
-    if (selected?.clientId) setClientId(selected.clientId);
-  }
-
   function addFiles(next: File[]) {
     setFiles((current) => [...current, ...next].slice(0, 12));
   }
@@ -130,8 +115,7 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
     setRawText("");
     setPriority("NORMAL");
     setTagIds([]);
-    setClientId("");
-    setCommercialCaseId("");
+    setLink({ clientId: "", commercialCaseId: "", chantierId: "" });
     setFiles([]);
   }
 
@@ -143,8 +127,7 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
       rawText,
       priority,
       tagIds,
-      clientId,
-      commercialCaseId,
+      ...link,
       files,
     };
     await queueOfflineEntry(draft);
@@ -172,8 +155,7 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
         rawText,
         priority,
         tagIds,
-        clientId,
-        commercialCaseId,
+        ...link,
         files,
       };
       await queueOfflineEntry(draft);
@@ -257,36 +239,9 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
           <AlertTriangle size={16} /> Urgent
         </button>
 
-        <label className="mobileCaptureField">
-          <span>Client</span>
-          <select
-            value={clientId}
-            onChange={(event) => {
-              setClientId(event.target.value);
-              setCommercialCaseId("");
-            }}
-          >
-            <option value="">Aucun / à qualifier plus tard</option>
-            {(context?.clients ?? []).map((client) => (
-              <option key={client.id} value={client.id}>
-                {client.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="mobileCaptureField">
-          <span>Affaire</span>
-          <select value={commercialCaseId} onChange={(event) => chooseCase(event.target.value)}>
-            <option value="">Client seulement / aucune affaire</option>
-            {visibleCases.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-                {item.clientName ? ` · ${item.clientName}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+        {context ? (
+          <EntryLinkFields context={context} value={link} onChange={setLink} disabled={busy} />
+        ) : null}
 
         <div className="mobileCaptureTags">
           {(context?.tags ?? []).map((tag) => (

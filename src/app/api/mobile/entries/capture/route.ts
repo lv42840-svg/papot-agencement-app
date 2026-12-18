@@ -1,12 +1,10 @@
+import { resolveEntryLink } from "@/lib/entries/resolve-entry-link";
 import { withBusinessTransaction } from "@/lib/server-db/business-transaction";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireModuleRequestContext } from "@/lib/auth/module-request-context";
 import { buildEntriesActor } from "@/lib/entries/actor";
-import { createClientsRepository } from "@/lib/clients/create-repository";
-import { createCommercialRepository } from "@/lib/commercial/create-repository";
-import { isCommercialClosed } from "@/lib/commercial/domain";
 import { createEntryAttachmentTransport } from "@/lib/entries/attachment-file-runtime";
 import {
   cleanupEntryAttachments,
@@ -38,6 +36,7 @@ const captureSchema = z.object({
   tagIds: z.array(z.string().min(1).max(100)).max(12).default([]),
   clientId: z.string().uuid().nullable().optional(),
   commercialCaseId: z.string().uuid().nullable().optional(),
+  chantierId: z.string().uuid().nullable().optional(),
   files: z.array(fileSchema).max(12).default([]),
 });
 
@@ -78,30 +77,7 @@ export async function POST(request: Request) {
     const entryId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
     const files = decodeFiles(parsed.files);
 
-    let clientId = parsed.clientId ?? null;
-    const commercialCaseId = parsed.commercialCaseId ?? null;
-
-    if (clientId || commercialCaseId) {
-      const [clientsPayload, commercialPayload] = await Promise.all([
-        createClientsRepository().then((clients) => clients.load()),
-        createCommercialRepository().load(),
-      ]);
-
-      if (clientId) {
-        const client = clientsPayload.clients.find(
-          (candidate) => candidate.id === clientId && !candidate.isArchived,
-        );
-        if (!client) throw new Error("CLIENT_NOT_FOUND");
-      }
-
-      if (commercialCaseId) {
-        const commercialCase = commercialPayload.cases.find(
-          (candidate) => candidate.id === commercialCaseId && !isCommercialClosed(candidate),
-        );
-        if (!commercialCase) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
-        if (commercialCase.clientId) clientId = commercialCase.clientId;
-      }
-    }
+    const link = await resolveEntryLink(context.user.id, parsed);
 
     if (files.length > 0) {
       transport = await createEntryAttachmentTransport({

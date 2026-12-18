@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { EntrySearchPicker } from "./entry-search-picker";
 import { BriefcaseBusiness, ExternalLink, Link2, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -215,21 +216,19 @@ export function TaskCommercialBridge({ task, description, nextAction }: TaskComm
                   <X size={14} />
                 </button>
               </div>
-              <label className="taskCommercialFull">
-                <span>Affaire *</span>
-                <select
+              <div className="taskCommercialFull">
+                <EntrySearchPicker
+                  label="Affaire *"
                   value={targetCaseId}
-                  onChange={(event) => setTargetCaseId(event.target.value)}
-                >
-                  <option value="">Sélectionner…</option>
-                  {linkableCases.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.clientName ? ` · ${item.clientName}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={linkableCases.map((item) => ({
+                    id: item.id,
+                    label: [item.name, item.clientName].filter(Boolean).join(" · "),
+                  }))}
+                  onChange={setTargetCaseId}
+                  placeholder="Rechercher une affaire…"
+                  disabled={busy}
+                />
+              </div>
               <button
                 type="button"
                 className="primaryButton"
@@ -254,17 +253,14 @@ export function TaskCommercialBridge({ task, description, nextAction }: TaskComm
                 <span>Nom affaire *</span>
                 <input value={name} onChange={(event) => setName(event.target.value)} required />
               </label>
-              <label>
-                <span>Client existant</span>
-                <select value={clientId} onChange={(event) => setClientId(event.target.value)}>
-                  <option value="">Nouveau / à préciser</option>
-                  {clients.map((client) => (
-                    <option key={client.id} value={client.id}>
-                      {client.displayName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <EntrySearchPicker
+                label="Client existant"
+                value={clientId}
+                options={clients.map((client) => ({ id: client.id, label: client.displayName }))}
+                onChange={setClientId}
+                placeholder="Rechercher un client…"
+                disabled={busy}
+              />
               {!clientId ? (
                 <label>
                   <span>Nouveau client</span>

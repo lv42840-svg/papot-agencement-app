@@ -1,3 +1,4 @@
+import { resolveEntryLink } from "@/lib/entries/resolve-entry-link";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { requireModuleRequestContext } from "@/lib/auth/module-request-context";
@@ -67,7 +68,12 @@ export async function POST(request: Request) {
     const repository = await createEntriesRepository();
 
     stage = "mutate-repository";
-    const mutation = await repository.mutate(input, actor);
+    const mutation = await repository.mutate(
+      input.action === "updateLink" || input.action === "create"
+        ? { ...input, ...(await resolveEntryLink(context.user.id, input)) }
+        : input,
+      actor,
+    );
 
     console.info("[PAPOT][Entries] POST saved", { ms: Date.now() - startedAt });
     return noStoreJson(publicSnapshot(mutation.payload, actor, mutation.focusEntryId));

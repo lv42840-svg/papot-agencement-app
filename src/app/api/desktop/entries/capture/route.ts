@@ -1,11 +1,9 @@
+import { resolveEntryLink } from "@/lib/entries/resolve-entry-link";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireModuleRequestContext } from "@/lib/auth/module-request-context";
 import { buildEntriesActor } from "@/lib/entries/actor";
-import { createClientsRepository } from "@/lib/clients/create-repository";
-import { createCommercialRepository } from "@/lib/commercial/create-repository";
-import { isCommercialClosed } from "@/lib/commercial/domain";
 import { desktopRequestErrorStatus } from "@/lib/desktop/request-context";
 import { createEntryAttachmentTransport } from "@/lib/entries/attachment-file-runtime";
 import {
@@ -30,6 +28,7 @@ const captureSchema = z.object({
   tagIds: z.array(z.string().min(1).max(100)).max(12).default([]),
   clientId: z.string().uuid().nullable().optional(),
   commercialCaseId: z.string().uuid().nullable().optional(),
+  chantierId: z.string().uuid().nullable().optional(),
 });
 
 function snapshot(payload: EntriesPayload, actor: EntriesActor, focusEntryId?: string) {
@@ -80,35 +79,13 @@ export async function POST(request: Request) {
       tagIds: rawTagIds,
       clientId: rawClientId || null,
       commercialCaseId: rawCommercialCaseId || null,
+      chantierId: String(form.get("chantierId") ?? "").trim() || null,
     });
     if (!parsed.success) {
       return NextResponse.json({ error: "ENTRIES_REQUEST_INVALID" }, { status: 400 });
     }
 
-    let clientId = parsed.data.clientId ?? null;
-    const commercialCaseId = parsed.data.commercialCaseId ?? null;
-
-    if (clientId || commercialCaseId) {
-      const [clientsPayload, commercialPayload] = await Promise.all([
-        createClientsRepository().then((clients) => clients.load()),
-        createCommercialRepository().load(),
-      ]);
-
-      if (clientId) {
-        const client = clientsPayload.clients.find(
-          (candidate) => candidate.id === clientId && !candidate.isArchived,
-        );
-        if (!client) throw new Error("CLIENT_NOT_FOUND");
-      }
-
-      if (commercialCaseId) {
-        const commercialCase = commercialPayload.cases.find(
-          (candidate) => candidate.id === commercialCaseId && !isCommercialClosed(candidate),
-        );
-        if (!commercialCase) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
-        if (commercialCase.clientId) clientId = commercialCase.clientId;
-      }
-    }
+    const link = await resolveEntryLink(context.user.id, parsed.data);
 
     if (files.length > 0) {
       transport = await createEntryAttachmentTransport({
@@ -122,8 +99,7 @@ export async function POST(request: Request) {
         action: "create",
         entryId,
         ...parsed.data,
-        clientId,
-        commercialCaseId,
+        ...link,
       },
       actor,
     );
