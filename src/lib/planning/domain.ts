@@ -10,6 +10,7 @@ import type { ChantierRecord, ChantiersPayload } from "@/lib/chantiers/domain";
 import { effectiveCommercialForecastHours } from "../commercial/forecast-quotes";
 import type { NativeQuoteRecord } from "../quotes/store";
 import { planningPersonCapacitySchema } from "./capacity";
+import { planningCellMarkSchema } from "./cell-marks";
 
 export const planningActivitySchema = z.enum(["BE", "WORKSHOP", "INSTALL"]);
 export type PlanningActivity = z.infer<typeof planningActivitySchema>;
@@ -123,6 +124,7 @@ export const planningPayloadSchema = z
     editHistory: z.array(editHistorySchema).optional(),
     macroAllocations: z.array(planningMacroAllocationSchema),
     plannedOverheadHours: z.record(isoWeekSchema, plannedOverheadHoursSchema).default({}),
+    cellMarks: z.record(planningCellMarkSchema).optional(),
     provisionalAllocations: z.array(planningProvisionalAllocationSchema).default([]),
     actualHours: z.array(planningActualHoursSchema).default([]),
     indirectHours: z.array(planningIndirectHoursSchema).default([]),

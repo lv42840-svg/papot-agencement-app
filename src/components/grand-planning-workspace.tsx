@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PlanningExcelGrid } from "./planning-excel-grid";
 import { groupPlanningAbsences, type AbsenceDisplayEntry } from "@/lib/planning/absence-display";
 import { suggestedAbsenceHoursForDate } from "@/lib/planning/capacity";
+import type { PlanningCellMark, PlanningCellTarget } from "@/lib/planning/cell-marks";
 import type { PlanningClipboardUpdate } from "@/lib/planning/clipboard";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type {
@@ -64,6 +65,7 @@ type PlanningSnapshot = {
   rows: GrandPlanningChantierRow[];
   provisionalRows: GrandPlanningProvisionRow[];
   plannedOverheadHours: Record<string, number>;
+  cellMarks?: Record<string, PlanningCellMark>;
   weeklyCapacity: WeeklyCapacity[];
   peopleCapacity: PersonCapacity[];
   availableAccounts: Array<{ id: string; displayName: string }>;
@@ -391,21 +393,26 @@ export function GrandPlanningWorkspace({
     if (!snapshot) return false;
     setSavingKey("planning-mutation");
     setMessage("Enregistrement…");
-    const response = await fetch("/api/desktop/planning", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, year: snapshot.year, endYear: snapshot.endYear }),
-    });
-    const result = (await response.json()) as PlanningSnapshot & { error?: string };
-    if (!response.ok) {
-      setMessage(result.error ?? "Enregistrement impossible.");
-      setSavingKey(null);
+    try {
+      const response = await fetch("/api/desktop/planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, year: snapshot.year, endYear: snapshot.endYear }),
+      });
+      const result = (await response.json()) as PlanningSnapshot & { error?: string };
+      if (!response.ok) {
+        setMessage(result.error ?? "Enregistrement impossible.");
+        return false;
+      }
+      setSnapshot(result);
+      setMessage(successMessage);
+      return true;
+    } catch {
+      setMessage("Connexion interrompue : enregistrement non confirmé.");
       return false;
+    } finally {
+      setSavingKey(null);
     }
-    setSnapshot(result);
-    setMessage(successMessage);
-    setSavingKey(null);
-    return true;
   }
 
   async function saveStaff(event: FormEvent<HTMLFormElement>) {
@@ -1574,6 +1581,14 @@ export function GrandPlanningWorkspace({
                   onTogglePotential={togglePotentialCollapsed}
                   onPasteBatch={pastePlanningCells}
                   onClipboardError={setMessage}
+                  onSaveMark={(target, mark) =>
+                    savingKey !== null || !snapshot.capabilities.canEditMacro
+                      ? Promise.resolve(false)
+                      : postPlanningMutation(
+                          { action: "setCellMark", target, mark },
+                          "Repère de planning enregistré.",
+                        )
+                  }
                 />
               </div>
               {snapshot.endYear < 2100 ? (
@@ -1768,7 +1783,7 @@ export function GrandPlanningWorkspace({
           place-items: center;
         }
         .excelTriple > input.isSelected {
-          background: #d9d0fa !important;
+          background-color: #d9d0fa !important;
           box-shadow: inset 0 0 0 1px #8c74d4;
         }
         .excelTriple > input:read-only {
@@ -1782,6 +1797,73 @@ export function GrandPlanningWorkspace({
           outline: 2px solid #7666d6;
           outline-offset: -2px;
           background: white;
+        }
+        .excelTriple > input[data-mark-color] {
+          background-color: var(--planning-cell-color) !important;
+          color: #172437;
+          print-color-adjust: exact;
+        }
+        .excelTriple > input[data-mark-note="true"] {
+          background-image: linear-gradient(225deg, #574b7e 50%, transparent 50%);
+          background-size: 8px 8px;
+          background-position: top right;
+          background-repeat: no-repeat;
+        }
+        .planningMarkToolbar {
+          position: sticky;
+          left: 0;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 6px;
+          width: fit-content;
+          font-size: 12px;
+        }
+        .planningMarkNote {
+          max-width: min(230px, 30vw);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .planningMarkDialog {
+          width: min(440px, calc(100% - 24px));
+          padding: 20px;
+          border: 1px solid #cfc5ef;
+          border-radius: 12px;
+          color: #252036;
+          background: #fff;
+        }
+        .planningMarkDialog::backdrop {
+          background: #241e3580;
+        }
+        .planningMarkDialog form,
+        .planningMarkDialog label {
+          display: grid;
+          gap: 8px;
+        }
+        .planningMarkDialog label + label {
+          margin-top: 6px;
+        }
+        .planningMarkDialog select,
+        .planningMarkDialog textarea {
+          width: 100%;
+          box-sizing: border-box;
+          padding: 8px;
+          color: #252036;
+          background: #fff;
+          border: 1px solid #a9a0ba;
+          border-radius: 6px;
+        }
+        .planningMarkActions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 8px;
+          margin-top: 6px;
+        }
+        @media print {
+          .planningMarkToolbar {
+            display: none;
+          }
         }
         .excelTriple > input:disabled {
           cursor: default;
@@ -1799,7 +1881,7 @@ export function GrandPlanningWorkspace({
           align-items: center;
         }
         .excelWeekCell input:not(:disabled):hover {
-          background: #fefeff;
+          background-color: #fefeff;
         }
         .excelFixed {
           position: sticky !important;
