@@ -21,7 +21,9 @@ export function createBillingRepository(): BillingRepository {
       },
       withLockedSnapshot(read) {
         return mutateLocalSnapshot(RESOURCE_KEY, parseBillingPayload, async ({ payload }) => ({
-          payload, persist: false, result: await read(payload),
+          payload,
+          persist: false,
+          result: await read(payload),
         }));
       },
       mutate(transform) {

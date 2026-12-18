@@ -35,10 +35,12 @@ export async function GET(request: Request, context: RouteContext) {
     }
     const document =
       item.documents.find((candidate) => candidate.id === documentId) ??
-      payload.cases.flatMap((affair) => affair.documents).find(
-        (candidate) =>
-          candidate.id === documentId && candidate.previousCommercialCaseId === item.id,
-      );
+      payload.cases
+        .flatMap((affair) => affair.documents)
+        .find(
+          (candidate) =>
+            candidate.id === documentId && candidate.previousCommercialCaseId === item.id,
+        );
     if (!document) {
       return NextResponse.json({ error: "COMMERCIAL_DOCUMENT_NOT_FOUND" }, { status: 404 });
     }
