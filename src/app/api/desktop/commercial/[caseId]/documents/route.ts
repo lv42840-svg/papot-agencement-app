@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+import type { ChantierRecord } from "@/lib/chantiers/domain";
 import { hasEffectiveSpecialPermission } from "@/lib/auth/permissions";
 import { createClientsRepository } from "@/lib/clients/create-repository";
 import type { ClientsRepository } from "@/lib/clients/repository";
@@ -8,7 +10,7 @@ import {
 } from "@/lib/commercial/client-integration";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
-import { requireSignedQuote } from "@/lib/quotes/signed-document";
+import { requireLinkedChantierSignedQuote, requireSignedQuote } from "@/lib/quotes/signed-document";
 import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { chantierStorageFolder } from "@/lib/chantiers/folder-lifecycle";
@@ -29,11 +31,15 @@ import {
   requireModuleRequestContext,
 } from "@/lib/desktop/request-context";
 
+import { withBusinessTransaction } from "@/lib/server-db/business-transaction";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ caseId: string }> };
 type Owner = { userId: string; deviceId: string; displayName: string };
+
+const linkedChantierIdSchema = z.string().uuid();
 
 async function snapshot(
   payload: CommercialPayload,
@@ -75,7 +81,8 @@ function statusFor(code: string): number {
     code === "COMMERCIAL_SIGNED_QUOTE_NOT_FINAL" ||
     code === "COMMERCIAL_SIGNED_QUOTE_LOST" ||
     code === "COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY" ||
-    code === "COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE"
+    code === "COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE" ||
+    code === "COMMERCIAL_SIGNED_QUOTE_LINK_REQUIRED"
   )
     return 409;
   if (code === "COMMERCIAL_LOCKED") return 423;
@@ -107,6 +114,15 @@ export async function POST(request: Request, context: RouteContext) {
     const isSignedQuote = String(form.get("isSignedQuote") ?? "0") === "1";
     const signedQuoteId = String(form.get("signedQuoteId") ?? "").trim();
     const launchSignedQuote = String(form.get("launchSignedQuote") ?? "0") === "1";
+    const linkedChantierId = String(form.get("linkedChantierId") ?? "").trim();
+    if (
+      linkedChantierId &&
+      (!linkedChantierIdSchema.safeParse(linkedChantierId).success ||
+        !signedQuoteId ||
+        launchSignedQuote)
+    ) {
+      throw new Error("COMMERCIAL_SIGNED_QUOTE_LINK_REQUIRED");
+    }
     const expectedUpdatedAt = String(form.get("expectedUpdatedAt") ?? "").trim();
     if (!expectedUpdatedAt) throw new Error("COMMERCIAL_VERSION_REQUIRED");
 
@@ -118,9 +134,12 @@ export async function POST(request: Request, context: RouteContext) {
     assertCommercialRevision(item, expectedUpdatedAt);
 
     const creationYear = new Date(item.createdAt).getFullYear();
-    const chantier = (await createChantiersRepository().load()).chantiers.find(
-      (candidate) => candidate.sourceCommercialCaseId === item.id,
-    );
+    const chantiersRepository = createChantiersRepository();
+    const chantiers = (await chantiersRepository.load()).chantiers;
+    const chantier = chantiers.find((candidate) => candidate.sourceCommercialCaseId === item.id);
+    // Always use the source dossier, never the linked chantier's folder.
+    const businessFolder = chantier ? chantierStorageFolder(chantier) : undefined;
+    const quotesRepository = signedQuoteId ? createQuotesRepository() : null;
     const options: CommercialDocumentUploadOptions = {
       category,
       versionLabel,
@@ -139,10 +158,13 @@ export async function POST(request: Request, context: RouteContext) {
       options.signedQuote = { storageLabel: "Devis" };
       options.isCurrent = false;
       options.isSignedQuote = true;
-    } else if (signedQuoteId) {
-      await requireModuleRequestContext("chantiers", "READ");
+    } else if (quotesRepository) {
+      await requireModuleRequestContext("chantiers", linkedChantierId ? "WRITE" : "READ");
       await requireModuleRequestContext("quotes", "READ");
-      if (!chantier || chantier.status === "ARCHIVED" || chantier.status === "CANCELLED") {
+      if (
+        !linkedChantierId &&
+        (!chantier || chantier.status === "ARCHIVED" || chantier.status === "CANCELLED")
+      ) {
         throw new Error("COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY");
       }
       if (files.length !== 1 || category !== "QUOTE") {
@@ -151,11 +173,18 @@ export async function POST(request: Request, context: RouteContext) {
       if (isCommercialQuoteLost(item, signedQuoteId)) {
         throw new Error("COMMERCIAL_SIGNED_QUOTE_LOST");
       }
-      const quotes = await createQuotesRepository().load();
-      const quote = requireSignedQuote(
-        quotes.quotes.find((candidate) => candidate.id === signedQuoteId),
-        caseId,
-      );
+      const quotes = await quotesRepository.load();
+      const candidate = quotes.quotes.find((record) => record.id === signedQuoteId);
+      const quote = linkedChantierId
+        ? requireLinkedChantierSignedQuote({
+            chantiers,
+            linkedChantierId,
+            cases: currentPayload.cases,
+            source: item,
+            quote: candidate,
+            quoteId: signedQuoteId,
+          })
+        : requireSignedQuote(candidate, caseId);
       options.signedQuote = {
         id: quote.id,
         storageLabel: `Devis ${quote.finalPdf?.quoteNumber} - ${quote.variantName} - V${quote.version}`,
@@ -171,31 +200,71 @@ export async function POST(request: Request, context: RouteContext) {
     });
 
     let uploaded = [] as Awaited<ReturnType<typeof uploadCommercialDocuments>>;
+    let committed = false;
     try {
       uploaded = await uploadCommercialDocuments(transport, {
         creationYear,
-        businessFolder: chantier ? chantierStorageFolder(chantier) : undefined,
+        businessFolder,
         clientName: item.clientName,
         caseName: item.name,
         files,
         options,
       });
 
-      const mutation = await repository.mutate((payload) => {
-        const current = payload.cases.find((candidate) => candidate.id === caseId);
-        if (!current) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
-        assertCommercialRevision(current, expectedUpdatedAt);
-        if (launchSignedQuote && current.status !== "CONFIRMED") {
-          throw new Error("COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE");
-        }
-        return registerCommercialDocuments(payload, caseId, uploaded, actor);
-      });
+      // Refresh outside the transaction: this read does not need to hold a second database
+      // connection while the chantier and commercial rows are locked.
+      const latestLinkedQuote =
+        linkedChantierId && quotesRepository
+          ? (await quotesRepository.load()).quotes.find((record) => record.id === signedQuoteId)
+          : undefined;
+      const registerUpload = (lockedChantiers?: readonly ChantierRecord[]) =>
+        repository.mutate(async (payload) => {
+          const current = payload.cases.find((candidate) => candidate.id === caseId);
+          if (!current) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
+          assertCommercialRevision(current, expectedUpdatedAt);
+          if (launchSignedQuote && current.status !== "CONFIRMED") {
+            throw new Error("COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE");
+          }
+          if (lockedChantiers && quotesRepository) {
+            // Revalidate after file transfer, holding the chantier row lock until registration.
+            // Compare source folder as a concurrent launch must not file into an outdated location.
+            const sourceChantier = lockedChantiers.find(
+              (site) => site.sourceCommercialCaseId === caseId,
+            );
+            if (
+              (sourceChantier ? chantierStorageFolder(sourceChantier) : undefined) !==
+              businessFolder
+            )
+              throw new Error("COMMERCIAL_VERSION_CONFLICT");
+            requireLinkedChantierSignedQuote({
+              chantiers: lockedChantiers,
+              linkedChantierId,
+              cases: payload.cases,
+              source: current,
+              quote: latestLinkedQuote,
+              quoteId: signedQuoteId,
+            });
+          }
+          return registerCommercialDocuments(payload, caseId, uploaded, actor);
+        });
+
+      const mutation = linkedChantierId
+        ? await withBusinessTransaction(async () => {
+            // Same lock order as chantier launch; no chantier state is modified.
+            const { payload } = await chantiersRepository.mutate((payload) => ({
+              payload,
+              shouldPersist: false,
+            }));
+            return registerUpload(payload.chantiers);
+          })
+        : await registerUpload();
+      committed = true;
 
       return NextResponse.json(await snapshot(mutation.payload, owner, user, clients, caseId), {
         headers: { "Cache-Control": "no-store" },
       });
     } catch (error) {
-      if (uploaded.length > 0) await cleanupCommercialDocuments(transport, uploaded);
+      if (!committed && uploaded.length > 0) await cleanupCommercialDocuments(transport, uploaded);
       throw error;
     }
   } catch (error) {
