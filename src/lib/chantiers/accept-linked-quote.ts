@@ -245,6 +245,37 @@ export function prepareLinkedQuoteAcceptance(input: {
       summary,
     });
   }
+  // Only retire the source affair if this was its last live commercial item.
+  // Historical versions and lost quotes are preserved but do not keep it open.
+  const sourceArchived =
+    sourceSites.every((site) => site.status === "CANCELLED") &&
+    source.retainedQuoteIds.length === 0 &&
+    !source.documents.some(isCommercialSignedQuote) &&
+    !quotes.quotes.some(
+      (other) =>
+        other.commercialCaseId === source.id &&
+        (other.status === "ACCEPTED" ||
+          ((other.status === "DRAFT" || other.status === "FROZEN" || other.status === "SENT") &&
+            !isCommercialQuoteLost(source, other.id))),
+    );
+  if (sourceArchived) {
+    const reason = `Devis ${finalPdf.quoteNumber} déclaré signé et transféré au chantier « ${target.name} ». Aucun autre devis actif dans l’affaire d’origine.`;
+    source.status = "ABANDONED";
+    source.closedAt = at;
+    source.closingReason = reason;
+    source.provisionHours = { be: 0, workshop: 0, install: 0 };
+    source.forecastQuoteIds = [];
+    source.reviewDate = null;
+    source.expectedConfirmationDate = null;
+    source.history.push({
+      id: randomUUID(),
+      at,
+      actorName: input.actorName,
+      type: "CLOSED",
+      summary: reason,
+    });
+  }
+
   for (const chantier of chantiers.chantiers) {
     const linkedRefs = chantier.externalQuoteRefs;
     if (!linkedRefs?.some((ref) => ref.quoteId === quote.id)) continue;
@@ -281,6 +312,7 @@ export function prepareLinkedQuoteAcceptance(input: {
     destination,
     source,
     hadForecast,
+    sourceArchived,
     quoteNumber: finalPdf.quoteNumber,
     docs: docs as CommercialDocument[],
     applyStoragePaths,

@@ -14,7 +14,10 @@ import {
   desktopRequestErrorStatus,
   requireModuleRequestContext,
 } from "@/lib/desktop/request-context";
-import { syncPlanningPotentialOrderForCommercialCase } from "@/lib/planning/mutations";
+import {
+  clearPlanningProvisionForCommercialCase,
+  syncPlanningPotentialOrderForCommercialCase,
+} from "@/lib/planning/mutations";
 import { createPlanningRepository } from "@/lib/planning/create-repository";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
 import { quoteConcurrencyStatus } from "@/lib/quotes/concurrency";
@@ -80,6 +83,8 @@ export async function POST(
                   chantierId,
                   actorName: user.displayName,
                 });
+                if (result.sourceArchived)
+                  return clearPlanningProvisionForCommercialCase(planning, result.source.id);
                 if (!result.hadForecast) return planning;
                 const hours = effectiveCommercialForecastHours(result.source, result.quotes.quotes);
                 return syncPlanningPotentialOrderForCommercialCase(

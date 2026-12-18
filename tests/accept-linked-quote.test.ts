@@ -167,7 +167,16 @@ describe("recording acceptance on a linked chantier", () => {
       version: 1,
       finalPdf: null,
     };
-    input.quotes.quotes.push(archivedVersion);
+    const otherQuote = {
+      ...original,
+      id: id(12),
+      status: "DRAFT" as const,
+      model: { ...original.model, id: id(12) },
+      variantName: "Variante A",
+      version: 1,
+      finalPdf: null,
+    };
+    input.quotes.quotes.push(archivedVersion, otherQuote);
     const out = prepareLinkedQuoteAcceptance(input);
     out.applyStoragePaths(
       new Map([
@@ -175,7 +184,7 @@ describe("recording acceptance on a linked chantier", () => {
         [id(8), "Chantier/signed.pdf"],
       ]),
     );
-    expect(out.quotes.quotes).toHaveLength(2);
+    expect(out.quotes.quotes).toHaveLength(3);
     expect(out.quotes.quotes[0]).toMatchObject({
       id: original.id,
       status: "ACCEPTED",
@@ -200,6 +209,44 @@ describe("recording acceptance on a linked chantier", () => {
     expect(out.target.launchDocuments.signedQuote).toBe("PRESENT");
     expect(out.target.signedQuoteReminder).toBe(false);
     expect(input.quotes.quotes[0]).toEqual(original);
+  });
+
+  it("closes a bare source affair after transferring its only live quote without deleting the record", () => {
+    input.commercial.cases[0].forecastQuoteIds = [id(9)];
+    const out = prepareLinkedQuoteAcceptance(input);
+    expect(out.sourceArchived).toBe(true);
+    expect(out.source).toMatchObject({
+      id: id(2),
+      status: "ABANDONED",
+      closingReason: expect.stringContaining("D-2026-0001"),
+      closedAt: "2026-12-18T13:00:00.000Z",
+      forecastQuoteIds: [],
+      provisionHours: { be: 0, workshop: 0, install: 0 },
+      history: expect.arrayContaining([expect.objectContaining({ type: "CLOSED" })]),
+    });
+    expect(out.destination.status).toBe("CONFIRMED");
+    expect(input.commercial.cases[0].status).toBe("SENT");
+  });
+
+  it("keeps the original affair with independent signed documents", () => {
+    input.commercial.cases[0].documents.push({
+      ...signed,
+      id: id(20),
+      storagePath: "Commercial/2026/Source/Devis/other-signed.pdf",
+      signedQuoteId: undefined,
+      legacySignedQuote: true,
+    });
+    const out = prepareLinkedQuoteAcceptance(input);
+    expect(out.sourceArchived).toBe(false);
+    expect(out.source.status).toBe("SENT");
+    expect(out.source.documents).toHaveLength(1);
+  });
+
+  it("keeps the original affair when it has its own existing active chantier", () => {
+    input.chantiers.chantiers.push(chantier(6, id(2)));
+    const out = prepareLinkedQuoteAcceptance(input);
+    expect(out.sourceArchived).toBe(false);
+    expect(out.source.status).toBe("SENT");
   });
 
   it("allows explicit acceptance without falsely marking a signed PDF present", () => {

@@ -155,7 +155,8 @@ export function ChantierExternalQuotes({
             const canToggleLost =
               !!affair &&
               !!quote &&
-              !isCommercialClosed(affair) &&
+              (!isCommercialClosed(affair) ||
+                (lost && affair.linkedQuoteLossClosure?.quoteId === quote.id)) &&
               (lost || !isCommercialQuoteCommitted(affair, quote));
             const signable = !!quote && !lost && canAttachSignedQuote(quote);
             const signedDocs = (affair?.documents ?? []).filter(

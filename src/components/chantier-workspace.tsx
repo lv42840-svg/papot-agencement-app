@@ -623,6 +623,7 @@ export function ChantierWorkspace({
                             quoteId,
                             lost,
                             expectedUpdatedAt: affair.updatedAt,
+                            linkedChantierId: chantier.id,
                           },
                           lost
                             ? "Devis marqué perdu, hors prévisionnel et hors sélection."
