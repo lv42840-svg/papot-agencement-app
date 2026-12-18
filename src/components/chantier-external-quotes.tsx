@@ -10,9 +10,13 @@ import {
   resolveExternalQuoteReference,
   type ExternalQuoteData,
 } from "@/lib/chantiers/external-quote-references";
-import { isCommercialSignedQuote, type CommercialCase } from "@/lib/commercial/domain";
+import {
+  isCommercialClosed,
+  isCommercialSignedQuote,
+  type CommercialCase,
+} from "@/lib/commercial/domain";
 import { canAttachSignedQuote } from "@/lib/quotes/signed-document-status";
-import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
+import { isCommercialQuoteCommitted, isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
 
@@ -21,16 +25,24 @@ export function ChantierExternalQuotes({
   data,
   canModify,
   canManageSignature,
+  canDecideLost,
+  canRetainSigned,
   busy,
   mutate,
   onSignedPdf,
+  onSetLost,
+  onRetainSigned,
 }: {
   chantier: ChantierRecord;
   data: ExternalQuoteData;
   canModify: boolean;
   canManageSignature: boolean;
+  canDecideLost: boolean;
+  canRetainSigned: boolean;
   busy: boolean;
   onSignedPdf: (affair: CommercialCase, quoteId: string, file: File) => Promise<void>;
+  onSetLost: (affairId: string, quoteId: string, lost: boolean) => Promise<boolean>;
+  onRetainSigned: (quoteId: string) => Promise<boolean>;
   mutate: (
     body: {
       action: "linkExternalQuote" | "unlinkExternalQuote";
@@ -42,6 +54,7 @@ export function ChantierExternalQuotes({
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState("");
+  const [confirmSignedId, setConfirmSignedId] = useState<string | null>(null);
   const sameClientAvailable = externalQuoteChantierClientId(chantier, data.cases) !== null;
   const options = useMemo(
     () =>
@@ -65,7 +78,7 @@ export function ChantierExternalQuotes({
     if (
       await mutate(
         { action: "linkExternalQuote", chantierId: chantier.id, quoteId: selectedId },
-        "Devis rattaché comme référence. Le devis reste dans son affaire d’origine.",
+        "Devis existant rattaché. Tu peux maintenant le classer signé ou perdu.",
       )
     ) {
       setPickerOpen(false);
@@ -78,7 +91,9 @@ export function ChantierExternalQuotes({
       <div className="externalQuoteHeading">
         <div>
           <strong>Devis de référence d’autres affaires</strong>
-          <small>Consulte le devis ou dépose son PDF signé sans le déplacer.</small>
+          <small>
+            Retenir le devis comme signé ou le classer perdu, sans créer de nouveau devis.
+          </small>
         </div>
         {canModify && !pickerOpen && sameClientAvailable && options.length ? (
           <button
@@ -137,6 +152,12 @@ export function ChantierExternalQuotes({
             const affair = candidate?.affair;
             const quoteName = quote?.finalPdf?.quoteNumber ?? quote?.model.subject;
             const lost = isCommercialQuoteLost(affair, link.quoteId);
+            const canToggleLost =
+              !!affair &&
+              !!quote &&
+              !isCommercialClosed(affair) &&
+              (lost || !isCommercialQuoteCommitted(affair, quote));
+            const signable = !!quote && !lost && canAttachSignedQuote(quote);
             const signedDocs = (affair?.documents ?? []).filter(
               (doc) => doc.signedQuoteId === link.quoteId && isCommercialSignedQuote(doc),
             );
@@ -162,6 +183,34 @@ export function ChantierExternalQuotes({
                   ) : null}
                 </div>
                 <div className="externalQuoteActions">
+                  {canModify && canRetainSigned && quote ? (
+                    <button
+                      className="primaryButton"
+                      type="button"
+                      disabled={busy || !signable}
+                      title={
+                        !signable ? "Le devis doit être validé et ne pas être perdu." : undefined
+                      }
+                      onClick={() => setConfirmSignedId(quote.id)}
+                    >
+                      <CheckCircle2 size={14} /> Marquer signé
+                    </button>
+                  ) : null}
+                  {canModify && canDecideLost && quote && affair ? (
+                    <button
+                      className="secondaryButton"
+                      type="button"
+                      disabled={busy || !canToggleLost}
+                      title={
+                        !canToggleLost
+                          ? "Un devis déjà retenu, accepté ou signé ne peut pas être marqué perdu."
+                          : undefined
+                      }
+                      onClick={() => void onSetLost(affair.id, quote.id, !lost)}
+                    >
+                      <X size={14} /> {lost ? "Réactiver le devis" : "Marquer perdu"}
+                    </button>
+                  ) : null}
                   {quote ? (
                     <a className="secondaryButton" href={quoteHref(quote.id)}>
                       <ExternalLink size={14} /> Ouvrir le devis d’origine
@@ -224,6 +273,38 @@ export function ChantierExternalQuotes({
                     </button>
                   ) : null}
                 </div>
+                {canModify &&
+                canRetainSigned &&
+                quote &&
+                confirmSignedId === quote.id &&
+                signable ? (
+                  <section className="externalQuoteConfirm" aria-label="Confirmer la signature">
+                    <p>
+                      Confirme que le client a signé. Le devis rejoint l’affaire de ce chantier :
+                      son numéro et ses PDF sont conservés, sans créer un autre devis.
+                    </p>
+                    <div className="externalQuoteActions">
+                      <button
+                        className="primaryButton"
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (await onRetainSigned(quote.id)) setConfirmSignedId(null);
+                        }}
+                      >
+                        Confirmer la signature
+                      </button>
+                      <button
+                        className="secondaryButton"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmSignedId(null)}
+                      >
+                        Annuler
+                      </button>
+                    </div>
+                  </section>
+                ) : null}
               </article>
             );
           })}
@@ -276,6 +357,12 @@ export function ChantierExternalQuotes({
         }
         small {
           color: #6d6275;
+        }
+        .externalQuoteConfirm {
+          flex: 1 0 100%;
+        }
+        .externalQuoteConfirm p {
+          margin: 0;
         }
         .externalQuotePicker {
           display: grid;

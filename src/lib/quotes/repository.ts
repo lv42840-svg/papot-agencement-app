@@ -3,6 +3,7 @@ import type { NativeQuotesPayload } from "./store";
 
 export type QuotesRepositoryMutation = QuotesMutationResult & {
   shouldPersist?: boolean;
+  preservePricing?: boolean;
 };
 
 export type QuotesMutationTransform = (

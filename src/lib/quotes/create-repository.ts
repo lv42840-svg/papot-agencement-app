@@ -16,7 +16,7 @@ function normalizedRepository(repository: QuotesRepository): QuotesRepository {
         const mutation = await transform(payload);
         return {
           ...mutation,
-          payload: mutation.focusQuoteId
+          payload: mutation.focusQuoteId && !mutation.preservePricing
             ? normalizeQuotePricingAfterModelMutation(mutation.payload, mutation.focusQuoteId)
             : mutation.payload,
         };

@@ -44,6 +44,7 @@ export const commercialDocumentSchema = z.object({
   isSignedQuote: z.boolean().default(false),
   legacySignedQuote: z.boolean().optional(),
   signedQuoteId: z.string().uuid().optional(),
+  previousCommercialCaseId: z.string().uuid().optional(),
   uploadedAt: isoDateTimeSchema,
   uploadedByName: z.string().trim().min(1).max(120),
 });

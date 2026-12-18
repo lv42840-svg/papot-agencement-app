@@ -469,6 +469,14 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   await externalQuotes.getByRole("combobox").fill(frozen.finalPdf.quoteNumber);
   await externalQuotes.getByRole("option").filter({ hasText: frozen.finalPdf.quoteNumber }).click();
   await externalQuotes.getByRole("button", { name: "Rattacher", exact: true }).click();
+  await externalQuotes.getByRole("button", { name: "Marquer perdu" }).click();
+  await expect(externalQuotes.getByRole("button", { name: "Réactiver le devis" })).toBeVisible();
+  const afterLost = await (await page.request.get("/api/desktop/commercial")).json();
+  expect(
+    afterLost.payload.cases.find((item: { id: string }) => item.id === affair.focusCaseId)
+      .lostQuoteIds,
+  ).toContain(quoteId);
+  await externalQuotes.getByRole("button", { name: "Réactiver le devis" }).click();
   await expect(
     externalQuotes.getByRole("button", { name: "Déposer le devis signé" }),
   ).toBeVisible();
@@ -555,6 +563,46 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
     await (await page.request.get("/api/desktop/chantiers")).json()
   ).payload.chantiers.find((item: { id: string }) => item.id === prelaunchId);
   expect(chantierAfterLaunch.launchDocuments.signedQuote).toBe("PRESENT");
+
+  // Retain the same quote in an existing active chantier without cloning it.
+  await page.goto(`/chantiers/${prelaunchId}`);
+  await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
+  const transferQuotes = page.getByRole("region", { name: "Devis de référence d’autres affaires" });
+  await transferQuotes
+    .getByRole("button", { name: "Rattacher un devis d’une autre affaire" })
+    .click();
+  await transferQuotes.getByRole("combobox").fill(frozen.finalPdf.quoteNumber);
+  await transferQuotes.getByRole("option").filter({ hasText: frozen.finalPdf.quoteNumber }).click();
+  await transferQuotes.getByRole("button", { name: "Rattacher", exact: true }).click();
+  await transferQuotes.getByRole("button", { name: "Marquer signé" }).click();
+  await transferQuotes.getByRole("button", { name: "Confirmer la signature" }).click();
+  await expect(
+    page.getByText("Devis existant marqué signé et retenu pour ce chantier."),
+  ).toBeVisible();
+  await expect(page.getByText("Devis acceptés", { exact: true })).toBeVisible();
+  const movedQuote = await readQuote();
+  expect(movedQuote).toMatchObject({
+    id: quoteId,
+    commercialCaseId: prelaunchId,
+    status: "ACCEPTED",
+    finalPdf: {
+      quoteNumber: frozen.finalPdf.quoteNumber,
+      commercialDocumentId: frozen.finalPdf.commercialDocumentId,
+    },
+  });
+  const retained = await getPrelaunchAffair();
+  expect(retained.retainedQuoteIds.filter((id: string) => id === quoteId)).toHaveLength(1);
+  const former = (
+    await (await page.request.get("/api/desktop/commercial")).json()
+  ).payload.cases.find((item: { id: string }) => item.id === affair.focusCaseId);
+  expect(former.retainedQuoteIds).not.toContain(quoteId);
+  expect(
+    (
+      await page.request.get(
+        `/api/desktop/commercial/${prelaunchId}/documents/${frozen.finalPdf.commercialDocumentId}`,
+      )
+    ).ok(),
+  ).toBe(true);
 
   // A chantier from an affaire without a retained quote opens the same editor.
   // The full preparation, money and approval path was exercised above.

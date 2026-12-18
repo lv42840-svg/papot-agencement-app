@@ -34,6 +34,7 @@ function currentVariantQuote(
     .filter(
       (quote) =>
         quote.commercialCaseId === source.commercialCaseId &&
+        quote.transferredFromCommercialCaseId === source.transferredFromCommercialCaseId &&
         sameVariant(quote.variantName, source.variantName),
     )
     .reduce((latest, quote) => (quote.version > latest.version ? quote : latest), source);
@@ -51,6 +52,7 @@ function cloneAsDraft(
   return nativeQuoteRecordSchema.parse({
     ...structuredClone(source),
     id,
+    transferredFromCommercialCaseId: undefined,
     variantName,
     version,
     status: "DRAFT",

@@ -210,6 +210,7 @@ function nextVariantVersion(
     payload.quotes.reduce((highest, quote) => {
       if (
         quote.commercialCaseId !== commercialCaseId ||
+        quote.transferredFromCommercialCaseId ||
         !sameVariant(quote.variantName, variantName)
       ) {
         return highest;
