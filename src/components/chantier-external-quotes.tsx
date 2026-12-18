@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Link2, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { CheckCircle2, ExternalLink, FileText, Link2, Upload, X } from "lucide-react";
 import { EntrySearchPicker } from "./entry-search-picker";
 import type { ChantierRecord } from "@/lib/chantiers/domain";
 import {
@@ -10,6 +10,8 @@ import {
   resolveExternalQuoteReference,
   type ExternalQuoteData,
 } from "@/lib/chantiers/external-quote-references";
+import { isCommercialSignedQuote, type CommercialCase } from "@/lib/commercial/domain";
+import { canAttachSignedQuote } from "@/lib/quotes/signed-document-status";
 import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
@@ -18,13 +20,17 @@ export function ChantierExternalQuotes({
   chantier,
   data,
   canModify,
+  canManageSignature,
   busy,
   mutate,
+  onSignedPdf,
 }: {
   chantier: ChantierRecord;
   data: ExternalQuoteData;
   canModify: boolean;
+  canManageSignature: boolean;
   busy: boolean;
+  onSignedPdf: (affair: CommercialCase, quoteId: string, file: File) => Promise<void>;
   mutate: (
     body: {
       action: "linkExternalQuote" | "unlinkExternalQuote";
@@ -69,16 +75,18 @@ export function ChantierExternalQuotes({
 
   return (
     <section className="chantierAdminBlock" aria-label="Devis de référence d’autres affaires">
-      <div className="chantierAdminBlockTitle">
+      <div className="externalQuoteHeading">
         <div>
           <strong>Devis de référence d’autres affaires</strong>
-          <span>
-            Le devis reste dans son affaire. Ce lien ne modifie ni la facturation ni le suivi de
-            production.
-          </span>
+          <small>Consulte le devis ou dépose son PDF signé sans le déplacer.</small>
         </div>
         {canModify && !pickerOpen && sameClientAvailable && options.length ? (
-          <button type="button" disabled={busy} onClick={() => setPickerOpen(true)}>
+          <button
+            className="primaryButton"
+            type="button"
+            disabled={busy}
+            onClick={() => setPickerOpen(true)}
+          >
             <Link2 size={16} /> Rattacher un devis d’une autre affaire
           </button>
         ) : null}
@@ -94,10 +102,16 @@ export function ChantierExternalQuotes({
             onChange={setSelectedId}
           />
           <div className="externalQuoteActions">
-            <button type="button" disabled={busy || !selectedId} onClick={() => void linkQuote()}>
+            <button
+              className="primaryButton"
+              type="button"
+              disabled={busy || !selectedId}
+              onClick={() => void linkQuote()}
+            >
               Rattacher
             </button>
             <button
+              className="secondaryButton"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -122,9 +136,13 @@ export function ChantierExternalQuotes({
             const quote = candidate?.quote;
             const affair = candidate?.affair;
             const quoteName = quote?.finalPdf?.quoteNumber ?? quote?.model.subject;
+            const lost = isCommercialQuoteLost(affair, link.quoteId);
+            const signedDocs = (affair?.documents ?? []).filter(
+              (doc) => doc.signedQuoteId === link.quoteId && isCommercialSignedQuote(doc),
+            );
             return (
-              <article key={link.quoteId}>
-                <div>
+              <article key={link.quoteId} className="externalQuoteRow">
+                <div className="externalQuoteMeta">
                   <strong>{quoteName ?? "Devis de référence indisponible"}</strong>
                   {quote && affair ? (
                     <>
@@ -133,26 +151,61 @@ export function ChantierExternalQuotes({
                       </span>
                       <small>
                         Affaire d’origine : {affair.name} ·{" "}
-                        {isCommercialQuoteLost(affair, quote.id)
-                          ? "Perdu"
-                          : quoteDocumentStatusLabel(quote.status)}
+                        {lost ? "Perdu" : quoteDocumentStatusLabel(quote.status)}
                       </small>
+                      {signedDocs.length > 0 ? (
+                        <span className="externalQuoteSigned">
+                          <CheckCircle2 size={14} /> PDF signé déposé
+                        </span>
+                      ) : null}
                     </>
                   ) : null}
                 </div>
-                <div className="chantierAdminQuoteActions">
+                <div className="externalQuoteActions">
+                  {quote ? (
+                    <a className="secondaryButton" href={quoteHref(quote.id)}>
+                      <ExternalLink size={14} /> Ouvrir le devis d’origine
+                    </a>
+                  ) : null}
                   {quote && affair && quote.finalPdf ? (
                     <a
+                      className="secondaryButton"
                       href={`/api/desktop/commercial/${affair.id}/documents/${quote.finalPdf.commercialDocumentId}`}
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Voir le PDF d’origine
+                      <FileText size={14} /> Voir le PDF d’origine
                     </a>
                   ) : null}
-                  {quote ? <a href={quoteHref(quote.id)}>Ouvrir le devis d’origine</a> : null}
+                  {affair
+                    ? signedDocs.map((doc, index) => (
+                        <a
+                          key={doc.id}
+                          className="secondaryButton"
+                          href={`/api/desktop/commercial/${affair.id}/documents/${doc.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <CheckCircle2 size={14} /> PDF signé
+                          {signedDocs.length > 1 ? ` (${index + 1})` : ""}
+                        </a>
+                      ))
+                    : null}
+                  {canModify &&
+                  canManageSignature &&
+                  quote &&
+                  affair &&
+                  !lost &&
+                  canAttachSignedQuote(quote) ? (
+                    <SignedQuotePicker
+                      label={quoteName ?? quote.model.subject}
+                      busy={busy}
+                      onFile={(file) => onSignedPdf(affair, quote.id, file)}
+                    />
+                  ) : null}
                   {canModify ? (
                     <button
+                      className="secondaryButton"
                       type="button"
                       aria-label={quoteName ? `Retirer le lien : ${quoteName}` : "Retirer le lien"}
                       disabled={busy}
@@ -186,15 +239,91 @@ export function ChantierExternalQuotes({
         <small>Aucun autre devis disponible pour ce client.</small>
       ) : null}
       <style jsx>{`
+        section {
+          display: grid;
+          gap: 10px;
+          border: 1px solid #e8e3ed;
+          border-radius: 10px;
+          padding: 12px;
+          background: #fbfafc;
+        }
+        .externalQuoteHeading,
+        .externalQuoteRow {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .externalQuoteHeading > div,
+        .externalQuoteMeta {
+          display: grid;
+          gap: 3px;
+        }
+        .externalQuoteRow {
+          margin-top: 6px;
+          padding: 10px;
+          background: white;
+          border: 1px solid #e8e3ed;
+          border-radius: 8px;
+        }
+        .externalQuoteSigned {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          color: #236043;
+          font-weight: 650;
+        }
+        small {
+          color: #6d6275;
+        }
         .externalQuotePicker {
           display: grid;
           gap: 0.6rem;
         }
         .externalQuoteActions {
           display: flex;
+          flex-wrap: wrap;
           gap: 0.5rem;
         }
       `}</style>
     </section>
+  );
+}
+
+function SignedQuotePicker({
+  label,
+  busy,
+  onFile,
+}: {
+  label: string;
+  busy: boolean;
+  onFile: (file: File) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        hidden
+        disabled={busy}
+        aria-label={`Déposer le PDF signé : ${label}`}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void onFile(file);
+        }}
+      />
+      <button
+        className="secondaryButton"
+        type="button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+      >
+        <Upload size={14} /> Déposer le devis signé
+      </button>
+    </>
   );
 }

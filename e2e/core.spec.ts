@@ -460,17 +460,31 @@ test("connexion, modules métier, capture sans doublon et déconnexion", async (
   });
 
   const beforeSignedUpload = await readQuote();
-  await page.goto(`/chantiers/${first.focusChantierId}`);
+  await page.goto(`/chantiers/${directChantierId}`);
   await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
-  await page.getByText("Tous les devis du chantier", { exact: true }).click();
-  await expect(page.getByText("Devis signé manquant", { exact: true })).toBeVisible();
-  await page.getByLabel(/PDF signé : Devis navigateur audit/).setInputFiles({
+  const externalQuotes = page.getByRole("region", { name: "Devis de référence d’autres affaires" });
+  await externalQuotes
+    .getByRole("button", { name: "Rattacher un devis d’une autre affaire" })
+    .click();
+  await externalQuotes.getByRole("combobox").fill(frozen.finalPdf.quoteNumber);
+  await externalQuotes.getByRole("option").filter({ hasText: frozen.finalPdf.quoteNumber }).click();
+  await externalQuotes.getByRole("button", { name: "Rattacher", exact: true }).click();
+  await expect(
+    externalQuotes.getByRole("button", { name: "Déposer le devis signé" }),
+  ).toBeVisible();
+  await externalQuotes.getByLabel(/Déposer le PDF signé/).setInputFiles({
     name: "Devis signé retour client.pdf",
     mimeType: "application/pdf",
     buffer: finalBytes,
   });
   await expect(page.getByText("Devis signé déposé.", { exact: true })).toBeVisible();
+  await expect(externalQuotes.getByText("PDF signé déposé", { exact: true })).toBeVisible();
+  await expect(externalQuotes.getByRole("link", { name: "PDF signé", exact: true })).toBeVisible();
+  await page.goto(`/chantiers/${first.focusChantierId}`);
+  await page.getByRole("button", { name: "Suivi chantier", exact: true }).click();
+  await page.getByText("Tous les devis du chantier", { exact: true }).click();
   await expect(page.getByText("Devis signé manquant", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Devis signé retour client.pdf", { exact: true })).toBeVisible();
   const documents = (
     await (await page.request.get("/api/desktop/commercial")).json()
   ).payload.cases.find((item: { id: string }) => item.id === affair.focusCaseId).documents;

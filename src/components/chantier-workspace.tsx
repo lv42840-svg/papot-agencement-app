@@ -136,6 +136,8 @@ const errorMessages: Record<string, string> = {
   COMMERCIAL_RETAINED_QUOTE_INVALID: "Ce devis complémentaire ne peut pas être retenu.",
   COMMERCIAL_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu pour le chantier.",
   COMMERCIAL_SIGNED_QUOTE_LOST: "Décoche Perdu dans l’affaire avant d’associer un PDF signé.",
+  COMMERCIAL_SIGNED_QUOTE_LINK_REQUIRED:
+    "Recharge la fiche : ce devis n’est plus rattaché à ce chantier.",
   COMMERCIAL_SIGNED_QUOTE_NOT_FOUND: "Ce devis n’appartient pas à ce chantier.",
   COMMERCIAL_SIGNED_QUOTE_NOT_FINAL: "Valide d’abord le devis avant de déposer sa version signée.",
   COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED: "Choisis un fichier PDF valide.",
@@ -325,8 +327,13 @@ export function ChantierWorkspace({
     [chantiersSnapshot],
   );
 
-  async function uploadSignedQuote(quoteId: string, file: File) {
-    if (!commercialCase || busy) return;
+  async function uploadSignedQuote(
+    quoteId: string,
+    file: File,
+    sourceAffair = commercialCase,
+    linkedChantierId?: string,
+  ) {
+    if (!sourceAffair || busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -335,8 +342,9 @@ export function ChantierWorkspace({
       form.set("files", file);
       form.set("category", "QUOTE");
       form.set("signedQuoteId", quoteId);
-      form.set("expectedUpdatedAt", commercialCase.updatedAt);
-      const response = await fetch(`/api/desktop/commercial/${commercialCase.id}/documents`, {
+      form.set("expectedUpdatedAt", sourceAffair.updatedAt);
+      if (linkedChantierId) form.set("linkedChantierId", linkedChantierId);
+      const response = await fetch(`/api/desktop/commercial/${sourceAffair.id}/documents`, {
         method: "POST",
         body: form,
       });
@@ -542,8 +550,12 @@ export function ChantierWorkspace({
                         chantier.status !== "ARCHIVED" &&
                         chantier.status !== "CANCELLED"
                       }
+                      canManageSignature={!!commercialSnapshot.capabilities?.canModify}
                       busy={busy}
                       mutate={mutate}
+                      onSignedPdf={(affair, quoteId, file) =>
+                        uploadSignedQuote(quoteId, file, affair, chantier.id)
+                      }
                     />
                   ) : null}
                   <details className="chantierAdminBlock" open={showQuoteHistory || undefined}>
