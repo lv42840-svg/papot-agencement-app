@@ -5,6 +5,7 @@ import { FilePlus2, FileText, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { isCommercialClosed, type CommercialCase } from "@/lib/commercial/domain";
 import { effectiveCommercialForecastHours } from "@/lib/commercial/forecast-quotes";
+import { isCommercialQuoteCommitted, isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import {
   COMMERCIAL_QUOTE_STATUS_LABELS,
   commercialQuoteDisplayStatus,
@@ -115,15 +116,21 @@ export function CommercialAffairQuotes({
   );
 
   const currentQuoteCount = useMemo(
-    () => quotes.filter((quote) => quote.status !== "SUPERSEDED").length,
-    [quotes],
+    () =>
+      quotes.filter(
+        (quote) => quote.status !== "SUPERSEDED" && !isCommercialQuoteLost(item, quote.id),
+      ).length,
+    [item, quotes],
   );
   const variantCount = useMemo(
     () => new Set(quotes.map((quote) => quote.variantName.trim().toLocaleLowerCase("fr-FR"))).size,
     [quotes],
   );
   const retainedIds = useMemo(() => new Set(item.retainedQuoteIds), [item.retainedQuoteIds]);
-  const forecastIds = useMemo(() => new Set(item.forecastQuoteIds ?? []), [item.forecastQuoteIds]);
+  const forecastIds = useMemo(
+    () => new Set((item.forecastQuoteIds ?? []).filter((id) => !isCommercialQuoteLost(item, id))),
+    [item],
+  );
   const forecastHours = useMemo(
     () => effectiveCommercialForecastHours(item, quotes),
     [item, quotes],
@@ -132,13 +139,23 @@ export function CommercialAffairQuotes({
     !canProvision || busy || isCommercialClosed(item) || item.status === "CONFIRMED";
 
   async function toggleForecastQuote(quoteId: string, checked: boolean) {
-    if (forecastLocked) return;
-    const ids = new Set(item.forecastQuoteIds ?? []);
+    if (forecastLocked || isCommercialQuoteLost(item, quoteId)) return;
+    const ids = new Set(forecastIds);
     if (checked) ids.add(quoteId);
     else ids.delete(quoteId);
     await mutate(
       { action: "setForecastQuotes", caseId: item.id, quoteIds: [...ids] },
       "Sélection des devis prévisionnels enregistrée.",
+    );
+  }
+
+  async function toggleLostQuote(quoteId: string, lost: boolean) {
+    if (!canProvision || busy || isCommercialClosed(item)) return;
+    await mutate(
+      { action: "setQuoteLost", caseId: item.id, quoteId, lost },
+      lost
+        ? "Devis marqué perdu, hors prévisionnel et hors sélection."
+        : "Devis à nouveau disponible. Recoche Prévisionnel si besoin.",
     );
   }
 
@@ -284,22 +301,42 @@ export function CommercialAffairQuotes({
             {quotes.map((quote) => {
               const displayStatus = commercialQuoteDisplayStatus(quote.status, quote.followUpDate);
               const summary = calculateCommercialQuoteSummary(quote);
+              const lost = isCommercialQuoteLost(item, quote.id);
+              const committed = isCommercialQuoteCommitted(item, quote);
+              const label = `${quote.variantName} V${quote.version}`;
               return (
                 <div key={quote.id} className="commercialAffairQuoteEntry">
-                  {item.status !== "CONFIRMED" && !isCommercialClosed(item) ? (
+                  <div className="commercialAffairQuoteControls">
                     <label className="commercialForecastToggle">
                       <input
                         type="checkbox"
-                        aria-label={`Compter le devis ${quote.variantName} V${quote.version} dans le prévisionnel`}
-                        checked={forecastIds.has(quote.id)}
-                        disabled={forecastLocked}
-                        onChange={(event) =>
-                          void toggleForecastQuote(quote.id, event.target.checked)
+                        aria-label={`Devis ${label} perdu`}
+                        checked={lost}
+                        disabled={
+                          !canProvision || busy || isCommercialClosed(item) || (!lost && committed)
+                        }
+                        onChange={(event) => void toggleLostQuote(quote.id, event.target.checked)}
+                        title={
+                          committed ? "Ce devis est déjà retenu, accepté ou signé." : undefined
                         }
                       />
-                      <span>Prévisionnel</span>
+                      <span>Perdu</span>
                     </label>
-                  ) : null}
+                    {item.status !== "CONFIRMED" && !isCommercialClosed(item) ? (
+                      <label className="commercialForecastToggle">
+                        <input
+                          type="checkbox"
+                          aria-label={`Compter le devis ${quote.variantName} V${quote.version} dans le prévisionnel`}
+                          checked={forecastIds.has(quote.id)}
+                          disabled={forecastLocked || lost}
+                          onChange={(event) =>
+                            void toggleForecastQuote(quote.id, event.target.checked)
+                          }
+                        />
+                        <span>Prévisionnel</span>
+                      </label>
+                    ) : null}
+                  </div>
                   <button
                     type="button"
                     className="commercialAffairQuoteRow"
@@ -343,7 +380,7 @@ export function CommercialAffairQuotes({
                     </div>
 
                     <div className="commercialAffairQuoteMeta">
-                      {item.status === "CONFIRMED" ? (
+                      {item.status === "CONFIRMED" && !lost ? (
                         <span
                           className={`commercialAffairQuoteRetention ${
                             retainedIds.has(quote.id) ? "retained" : "notRetained"
@@ -352,11 +389,13 @@ export function CommercialAffairQuotes({
                           {retainedIds.has(quote.id) ? "Retenu / accepté" : "Non retenu / classé"}
                         </span>
                       ) : null}
-                      {quote.followUpDate ? (
+                      {!lost && quote.followUpDate ? (
                         <small>Relance {dateLabel(quote.followUpDate)}</small>
                       ) : null}
-                      <span className={`commercialAffairQuoteStatus ${statusTone(displayStatus)}`}>
-                        {COMMERCIAL_QUOTE_STATUS_LABELS[displayStatus]}
+                      <span
+                        className={`commercialAffairQuoteStatus ${lost ? "closed" : statusTone(displayStatus)}`}
+                      >
+                        {lost ? "Perdu" : COMMERCIAL_QUOTE_STATUS_LABELS[displayStatus]}
                       </span>
                     </div>
                   </button>
@@ -510,13 +549,18 @@ export function CommercialAffairQuotes({
           align-items: stretch;
           border-bottom: 1px solid #eeeaf2;
         }
+        .commercialAffairQuoteControls {
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          background: #f6f2ff;
+        }
         .commercialForecastToggle {
           display: flex;
           min-width: 104px;
           align-items: center;
           gap: 6px;
-          padding: 8px 10px;
-          background: #f6f2ff;
+          padding: 4px 10px;
           color: #57409a;
           font-size: 9px;
           font-weight: 800;

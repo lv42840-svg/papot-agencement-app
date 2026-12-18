@@ -3,6 +3,7 @@
 import { CheckCircle2, FileText, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { CommercialCase } from "@/lib/commercial/domain";
+import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import {
   COMMERCIAL_QUOTE_STATUS_LABELS,
   commercialQuoteDisplayStatus,
@@ -58,6 +59,7 @@ export function CommercialConfirmationDialog({
 }) {
   const [payload, setPayload] = useState<NativeQuotesPayload | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>(item.retainedQuoteIds);
+  const { id: caseId, retainedQuoteIds, lostQuoteIds } = item;
   const [confirmWithoutQuote, setConfirmWithoutQuote] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -76,13 +78,16 @@ export function CommercialConfirmationDialog({
         setPayload(body.payload);
 
         const caseQuotes = body.payload.quotes.filter(
-          (quote) => quote.commercialCaseId === item.id,
+          (quote) =>
+            quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id),
         );
         const selectable = caseQuotes.filter(quoteCanBeRetained);
-        if (item.retainedQuoteIds.length === 0 && selectable.length === 1) {
-          setSelectedIds([selectable[0].id]);
-        }
-        if (selectable.length === 0) setConfirmWithoutQuote(true);
+        setSelectedIds(
+          retainedQuoteIds.length === 0 && selectable.length === 1
+            ? [selectable[0].id]
+            : retainedQuoteIds.filter((id) => selectable.some((quote) => quote.id === id)),
+        );
+        setConfirmWithoutQuote(selectable.length === 0);
       })
       .catch(() => {
         if (!cancelled) setError("Impossible de charger les devis de cette affaire.");
@@ -94,14 +99,17 @@ export function CommercialConfirmationDialog({
     return () => {
       cancelled = true;
     };
-  }, [item.id, item.retainedQuoteIds]);
+  }, [caseId, retainedQuoteIds, lostQuoteIds]);
 
   const quotes = useMemo(
     () =>
       (payload?.quotes ?? [])
-        .filter((quote) => quote.commercialCaseId === item.id)
+        .filter(
+          (quote) =>
+            quote.commercialCaseId === caseId && !isCommercialQuoteLost({ lostQuoteIds }, quote.id),
+        )
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
-    [item.id, payload?.quotes],
+    [caseId, lostQuoteIds, payload?.quotes],
   );
   const selectableCount = quotes.filter(quoteCanBeRetained).length;
   const contract = useMemo(
@@ -150,7 +158,7 @@ export function CommercialConfirmationDialog({
 
         <p className="commercialConfirmIntro">
           Tu peux en retenir plusieurs. Les autres restent dans l’historique et ne seront pas
-          comptés dans le contrat.
+          comptés dans le contrat. Les devis marqués perdus ne sont pas proposés.
         </p>
 
         {loading ? (
@@ -203,7 +211,7 @@ export function CommercialConfirmationDialog({
             })}
           </div>
         ) : (
-          <div className="commercialConfirmState">Aucun devis natif lié à cette affaire.</div>
+          <div className="commercialConfirmState">Aucun devis à proposer pour cette affaire.</div>
         )}
 
         {selectableCount === 0 && !loading && !error ? (

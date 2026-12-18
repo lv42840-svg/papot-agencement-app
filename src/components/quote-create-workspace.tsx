@@ -156,7 +156,7 @@ export function QuoteCreateWorkspace({
     <div className="quoteCreateWorkspace">
       <div className="quoteCreateTop">
         <Link href={backHref} className="secondaryButton quoteCreateBack">
-          <ArrowLeft size={14} /> {chantierComplement ? "Retour au chantier" : "Tous les devis"}
+          <ArrowLeft size={14} /> {chantierComplement ? "Retour au chantier" : "Bibliothèque"}
         </Link>
       </div>
 

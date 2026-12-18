@@ -107,6 +107,7 @@ export const commercialCaseSchema = z.object({
   plannedInstallDate: dateOnlySchema.nullable(),
   confirmedAt: isoDateTimeSchema.nullable(),
   retainedQuoteIds: z.array(z.string().uuid()).max(1000).default([]),
+  lostQuoteIds: z.array(z.string().uuid()).optional(),
   forecastQuoteIds: z.array(z.string().uuid()).max(1000).nullable().optional(),
   closedAt: isoDateTimeSchema.nullable(),
   closingReason: z.string().trim().max(2000).nullable(),

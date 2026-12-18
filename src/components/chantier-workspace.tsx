@@ -49,6 +49,7 @@ import type { ChantierPlanningCloseWarning } from "@/lib/planning/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
 import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
 import { canAttachSignedQuote } from "@/lib/quotes/signed-document-status";
+import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
 
 type ChantiersSnapshot = {
@@ -128,6 +129,7 @@ const errorMessages: Record<string, string> = {
   CHANTIER_QUOTE_LINE_INVALID: "Cette ligne n'appartient pas aux devis acceptés du chantier.",
   COMMERCIAL_RETAINED_QUOTE_INVALID: "Ce devis complémentaire ne peut pas être retenu.",
   COMMERCIAL_QUOTE_ALREADY_RETAINED: "Ce devis est déjà retenu pour le chantier.",
+  COMMERCIAL_SIGNED_QUOTE_LOST: "Décoche Perdu dans l’affaire avant d’associer un PDF signé.",
   COMMERCIAL_SIGNED_QUOTE_NOT_FOUND: "Ce devis n’appartient pas à ce chantier.",
   COMMERCIAL_SIGNED_QUOTE_NOT_FINAL: "Valide d’abord le devis avant de déposer sa version signée.",
   COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED: "Choisis un fichier PDF valide.",
@@ -369,8 +371,11 @@ export function ChantierWorkspace({
     commercialCase?.documents.filter(
       (document) => isCommercialSignedQuote(document) && !document.signedQuoteId,
     ) ?? [];
+  const hasSignableQuote = chantierQuotes.some(
+    (quote) => !isCommercialQuoteLost(commercialCase, quote.id) && canAttachSignedQuote(quote),
+  );
   const signedQuoteMissing =
-    (chantier.signedQuoteReminder || chantierQuotes.some(canAttachSignedQuote)) &&
+    (chantier.signedQuoteReminder || hasSignableQuote) &&
     !(commercialCase && commercialHasSignedQuote(commercialCase));
   const canUploadSignedQuote =
     !!commercialSnapshot?.capabilities?.canModify &&
@@ -556,9 +561,7 @@ export function ChantierWorkspace({
             chantier={chantier}
             commercialCase={commercialCase}
             openQuoteUpload={
-              canUploadSignedQuote && chantierQuotes.some(canAttachSignedQuote)
-                ? () => setActiveTab("quotes")
-                : undefined
+              canUploadSignedQuote && hasSignableQuote ? () => setActiveTab("quotes") : undefined
             }
           />
         ) : null}
@@ -1296,7 +1299,9 @@ function ChantierQuoteRow({
             {[
               quote.finalPdf?.quoteNumber,
               `${quote.variantName} V${quote.version}`,
-              quoteDocumentStatusLabel(quote.status),
+              isCommercialQuoteLost(commercialCase, quote.id)
+                ? "Perdu"
+                : quoteDocumentStatusLabel(quote.status),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -1310,7 +1315,10 @@ function ChantierQuoteRow({
           >
             Ouvrir le devis
           </Link>
-          {commercialCase && canUploadSignedQuote && canAttachSignedQuote(quote) ? (
+          {commercialCase &&
+          canUploadSignedQuote &&
+          !isCommercialQuoteLost(commercialCase, quote.id) &&
+          canAttachSignedQuote(quote) ? (
             <>
               <input
                 ref={inputRef}

@@ -18,7 +18,7 @@ describe("quote debourse button", () => {
 
   it("places Debourse after the back action while final PDF freeze remains available", () => {
     const debourseIndex = editorSource.indexOf("<QuoteComponentCheck quote={quote} />");
-    const backIndex = editorSource.indexOf("Tous les devis");
+    const backIndex = editorSource.indexOf('className="secondaryButton quoteDirectBack"');
 
     expect(backIndex).toBeGreaterThanOrEqual(0);
     expect(debourseIndex).toBeGreaterThan(backIndex);

@@ -25,6 +25,7 @@ import {
   type CommercialMutation,
   type CommercialMutationResult,
 } from "@/lib/commercial/mutations";
+import { isCommercialQuoteCommitted } from "@/lib/commercial/lost-quotes";
 import { CommercialRepositoryError, type CommercialRepository } from "@/lib/commercial/repository";
 import {
   desktopRequestErrorStatus,
@@ -97,7 +98,10 @@ async function validateAdditionalQuoteRetention(input: CommercialMutation): Prom
   validateAdditionalRetainedQuote(quotes, input.caseId, input.quoteId);
 }
 
-async function validateConfirmationQuoteSelection(input: CommercialMutation): Promise<void> {
+async function validateConfirmationQuoteSelection(
+  input: CommercialMutation,
+  lostQuoteIds?: readonly string[],
+): Promise<void> {
   let caseId: string;
   let retainedQuoteIds: string[];
   let confirmWithoutQuote: boolean;
@@ -115,7 +119,13 @@ async function validateConfirmationQuoteSelection(input: CommercialMutation): Pr
   }
 
   const quotes = await createQuotesRepository().load();
-  validateRetainedQuoteSelection(quotes, caseId, retainedQuoteIds, confirmWithoutQuote);
+  validateRetainedQuoteSelection(
+    quotes,
+    caseId,
+    retainedQuoteIds,
+    confirmWithoutQuote,
+    lostQuoteIds,
+  );
 }
 
 function linkResolvedClient(
@@ -260,6 +270,9 @@ export async function POST(request: Request) {
       }
     }
     const requiredSpecialPermission = commercialSpecialPermissionForMutation(input);
+    if (input.action === "setQuoteLost") {
+      await requireModuleRequestContext("quotes", "READ");
+    }
     if (requiredSpecialPermission) {
       await requireSpecialPermission(context.user, requiredSpecialPermission);
     }
@@ -288,7 +301,7 @@ export async function POST(request: Request) {
         const caseId = caseIdForMutation(input);
         const item = caseId ? source.cases.find((candidate) => candidate.id === caseId) : null;
         if (!item) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
-        await validateConfirmationQuoteSelection(input);
+        await validateConfirmationQuoteSelection(input, item.lostQuoteIds);
       }
       if (input.action === "retainAdditionalQuote") {
         const item = source.cases.find((candidate) => candidate.id === input.caseId);
@@ -297,12 +310,33 @@ export async function POST(request: Request) {
         await validateAdditionalQuoteRetention(input);
       }
 
+      let quoteIdentity: string | undefined;
+      if (input.action === "setQuoteLost") {
+        const item = source.cases.find((candidate) => candidate.id === input.caseId);
+        if (!item) throw new Error("COMMERCIAL_CASE_NOT_FOUND");
+        const quotes = await createQuotesRepository().load();
+        const quote = quotes.quotes.find(
+          (q) => q.id === input.quoteId && q.commercialCaseId === item.id,
+        );
+        if (!quote) throw new Error("COMMERCIAL_QUOTE_NOT_FOUND");
+        if (input.lost && isCommercialQuoteCommitted(item, quote)) {
+          throw new Error("COMMERCIAL_QUOTE_COMMITTED_CONFLICT");
+        }
+        quoteIdentity = [
+          quote.finalPdf?.quoteNumber,
+          `${quote.variantName} V${quote.version}`,
+          quote.model.subject.slice(0, 240),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
+
       if (input.action === "setForecastQuotes") {
         const quotes = await createQuotesRepository().load();
         assertForecastQuoteSelection(input.caseId, input.quoteIds, quotes.quotes);
       }
 
-      const result = applyCommercialMutation(source, input, actor);
+      const result = applyCommercialMutation(source, input, actor, undefined, { quoteIdentity });
 
       if (input.action === "create" || input.action === "updateDetails") {
         const currentItem =
@@ -348,7 +382,15 @@ export async function POST(request: Request) {
     } else if (
       input.action === "updateProvision" ||
       input.action === "setForecastQuotes" ||
-      input.action === "useManualProvision"
+      input.action === "useManualProvision" ||
+      (input.action === "setQuoteLost" &&
+        input.lost &&
+        mutation.payload.cases.some(
+          (item) =>
+            item.id === input.caseId &&
+            item.status !== "CONFIRMED" &&
+            item.forecastQuoteIds != null,
+        ))
     ) {
       const item = mutation.payload.cases.find((candidate) => candidate.id === input.caseId);
       if (!item) throw new Error("COMMERCIAL_CASE_NOT_FOUND");

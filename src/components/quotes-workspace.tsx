@@ -1,13 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { FilePlus2, FileText } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { CommercialStatus } from "@/lib/commercial/domain";
-import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
-import { newQuoteHref, quoteHref } from "@/lib/quotes/navigation";
-import { quoteContractSelectionLabel, quoteContractSelectionState } from "@/lib/quotes/retention";
-import type { NativeQuotesPayload } from "@/lib/quotes/store";
+import { FileText } from "lucide-react";
+import { useState } from "react";
+import { quoteHref } from "@/lib/quotes/navigation";
 
 export type QuoteAffairOption = {
   id: string;
@@ -17,123 +13,73 @@ export type QuoteAffairOption = {
   paymentTerms: string;
 };
 
-export type QuoteWorkspaceAffair = QuoteAffairOption & {
-  commercialStatus: CommercialStatus;
-  retainedQuoteIds: string[];
+type PendingQuoteRow = {
+  id: string;
+  subject: string;
+  affairName: string;
+  clientName: string;
+  date: string;
+  variantName: string;
+  version: number;
+  statusLabel: string;
+  isTest: boolean;
 };
 
-export function QuotesWorkspace({
-  initialPayload,
-  affairs,
-  canWrite,
-}: {
-  initialPayload: NativeQuotesPayload;
-  affairs: QuoteWorkspaceAffair[];
-  canWrite: boolean;
-}) {
+export function QuotesWorkspace({ rows }: { rows: PendingQuoteRow[] }) {
   const [showTestsOnly, setShowTestsOnly] = useState(false);
-  const affairsById = useMemo(
-    () => new Map(affairs.map((affair) => [affair.id, affair])),
-    [affairs],
-  );
-  const sortedQuotes = useMemo(
-    () =>
-      [...initialPayload.quotes]
-        .filter((quote) => !showTestsOnly || quote.isTest === true)
-        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
-    [initialPayload.quotes, showTestsOnly],
-  );
+  const testCount = rows.filter((quote) => quote.isTest).length;
+  const visibleRows = showTestsOnly ? rows.filter((quote) => quote.isTest) : rows;
 
   return (
     <div className="quoteWorkspace">
-      <section className="panel quoteListShell" aria-label="Liste des devis natifs">
+      <section className="panel quoteListShell" aria-label="Liste des devis à valider">
         <div className="panelHeader quoteListHeader">
           <div>
-            <h2>Devis</h2>
-            <p className="muted">Ouvre un devis pour travailler dessus dans sa fiche dédiée.</p>
+            <h1>Devis à valider</h1>
+            <p className="muted">Brouillons et devis envoyés qui n’ont pas encore été retenus.</p>
           </div>
-          <div className="quoteHeaderActions">
-            <span className="countBadge">{initialPayload.quotes.length}</span>
-            {canWrite ? (
-              <Link
-                href={newQuoteHref}
-                className={`primaryButton quoteCreateLink${
-                  affairs.length === 0 ? " isDisabled" : ""
-                }`}
-                aria-disabled={affairs.length === 0}
-                tabIndex={affairs.length === 0 ? -1 : undefined}
-              >
-                <FilePlus2 size={16} aria-hidden="true" />
-                Nouveau devis
-              </Link>
-            ) : null}
-          </div>
+          <span className="countBadge">{visibleRows.length}</span>
         </div>
 
-        {affairs.length === 0 && canWrite ? (
-          <div className="quoteNotice">
-            Lie d’abord un client à une affaire active pour pouvoir créer son devis.
-          </div>
+        {testCount > 0 ? (
+          <label className="testDataFilter">
+            <input
+              type="checkbox"
+              checked={showTestsOnly}
+              onChange={(event) => setShowTestsOnly(event.target.checked)}
+            />
+            Afficher uniquement les devis TEST ({testCount})
+          </label>
         ) : null}
 
-        <label className="testDataFilter">
-          <input
-            type="checkbox"
-            checked={showTestsOnly}
-            onChange={(event) => setShowTestsOnly(event.target.checked)}
-          />
-          Afficher uniquement les devis TEST (
-          {initialPayload.quotes.filter((quote) => quote.isTest === true).length})
-        </label>
-
-        {sortedQuotes.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <div className="quoteEmptyState">
             <FileText size={28} aria-hidden="true" />
-            <strong>Aucun devis pour le moment</strong>
-            <span>Le premier devis créé apparaîtra ici.</span>
+            <strong>Aucun devis à valider</strong>
           </div>
         ) : (
           <div className="quoteDraftList">
-            {sortedQuotes.map((quote) => {
-              const affair = affairsById.get(quote.commercialCaseId);
-              const contractState = quoteContractSelectionState(
-                quote,
-                affair
-                  ? {
-                      id: affair.id,
-                      status: affair.commercialStatus,
-                      retainedQuoteIds: affair.retainedQuoteIds,
-                    }
-                  : null,
-              );
-              return (
-                <Link className="quoteDraftRow" key={quote.id} href={quoteHref(quote.id)}>
-                  <div className="quoteDraftMain">
-                    <FileText size={17} aria-hidden="true" />
-                    <div>
-                      <strong>
-                        {quote.model.subject}{" "}
-                        {quote.isTest && <span className="testDataBadge">TEST</span>}
-                      </strong>
-                      <span>
-                        {affair?.clientName ?? "Client"} · {affair?.name ?? "Affaire"}
-                      </span>
-                    </div>
+            {visibleRows.map((quote) => (
+              <Link className="quoteDraftRow" key={quote.id} href={quoteHref(quote.id)}>
+                <div className="quoteDraftMain">
+                  <FileText size={17} aria-hidden="true" />
+                  <div>
+                    <strong>
+                      {quote.subject} {quote.isTest && <span className="testDataBadge">TEST</span>}
+                    </strong>
+                    <span>
+                      {quote.clientName} · {quote.affairName}
+                    </span>
                   </div>
-                  <div className="quoteDraftMeta">
-                    <span>{quote.variantName}</span>
-                    <span>V{quote.version}</span>
-                    <span>{quote.model.issueDate}</span>
-                    <strong>{quoteDocumentStatusLabel(quote.status)}</strong>
-                    {contractState ? (
-                      <em className={contractState === "RETAINED" ? "isRetained" : "isClassed"}>
-                        {quoteContractSelectionLabel(contractState)}
-                      </em>
-                    ) : null}
-                  </div>
-                </Link>
-              );
-            })}
+                </div>
+                <div className="quoteDraftMeta">
+                  <span>{quote.variantName}</span>
+                  <span>V{quote.version}</span>
+                  <span>{quote.date}</span>
+                  <strong>{quote.statusLabel}</strong>
+                </div>
+              </Link>
+            ))}
           </div>
         )}
       </section>
@@ -144,7 +90,6 @@ export function QuotesWorkspace({
           gap: 18px;
         }
         .quoteListHeader,
-        .quoteHeaderActions,
         .quoteDraftMain,
         .quoteDraftMeta {
           display: flex;
@@ -154,34 +99,13 @@ export function QuotesWorkspace({
           justify-content: space-between;
           gap: 16px;
         }
-        .quoteHeaderActions,
         .quoteDraftMain,
         .quoteDraftMeta {
           gap: 10px;
         }
-        .quoteListHeader h2,
+        .quoteListHeader h1,
         .quoteListHeader p {
           margin-bottom: 0;
-        }
-        .quoteHeaderActions :global(.quoteCreateLink) {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 7px;
-          text-decoration: none;
-        }
-        .quoteHeaderActions :global(.quoteCreateLink.isDisabled) {
-          pointer-events: none;
-          opacity: 0.45;
-        }
-        .quoteNotice {
-          margin: 0 18px 18px;
-          padding: 12px 14px;
-          border: 1px solid #e4def5;
-          border-radius: 8px;
-          background: #faf8ff;
-          color: var(--muted);
-          font-size: 12px;
         }
         .quoteDraftList {
           display: grid;
@@ -234,24 +158,13 @@ export function QuotesWorkspace({
           color: var(--muted);
           font-size: 11px;
         }
-        .quoteDraftMeta strong,
-        .quoteDraftMeta em {
+        .quoteDraftMeta strong {
           padding: 4px 7px;
           border-radius: 999px;
           font-style: normal;
           font-weight: 800;
-        }
-        .quoteDraftMeta strong {
           background: #eee9fb;
           color: #6654be;
-        }
-        .quoteDraftMeta em.isRetained {
-          background: #eaf7ef;
-          color: #347850;
-        }
-        .quoteDraftMeta em.isClassed {
-          background: #f3f1f4;
-          color: #756e79;
         }
         .quoteEmptyState {
           min-height: 180px;

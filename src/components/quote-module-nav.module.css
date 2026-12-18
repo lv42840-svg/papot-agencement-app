@@ -1,0 +1,33 @@
+.tabs {
+  width: fit-content;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 4%, white);
+}
+
+.tabs a {
+  min-height: 36px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tabs a:hover,
+.tabs a[aria-current="page"] {
+  color: var(--accent);
+  background: #fff;
+}
+
+.tabs a[aria-current="page"] {
+  box-shadow: 0 1px 4px rgb(55 39 112 / 0.08);
+}

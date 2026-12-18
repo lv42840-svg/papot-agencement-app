@@ -9,6 +9,7 @@ import {
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
 import { requireSignedQuote } from "@/lib/quotes/signed-document";
+import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { chantierStorageFolder } from "@/lib/chantiers/folder-lifecycle";
 import type { CommercialDocumentUploadOptions } from "@/lib/commercial/document-storage";
@@ -72,6 +73,7 @@ function statusFor(code: string): number {
     return 404;
   if (
     code === "COMMERCIAL_SIGNED_QUOTE_NOT_FINAL" ||
+    code === "COMMERCIAL_SIGNED_QUOTE_LOST" ||
     code === "COMMERCIAL_SIGNED_QUOTE_CHANTIER_READ_ONLY" ||
     code === "COMMERCIAL_SIGNED_QUOTE_LAUNCH_UNAVAILABLE"
   )
@@ -145,6 +147,9 @@ export async function POST(request: Request, context: RouteContext) {
       }
       if (files.length !== 1 || category !== "QUOTE") {
         throw new Error("COMMERCIAL_SIGNED_QUOTE_PDF_REQUIRED");
+      }
+      if (isCommercialQuoteLost(item, signedQuoteId)) {
+        throw new Error("COMMERCIAL_SIGNED_QUOTE_LOST");
       }
       const quotes = await createQuotesRepository().load();
       const quote = requireSignedQuote(

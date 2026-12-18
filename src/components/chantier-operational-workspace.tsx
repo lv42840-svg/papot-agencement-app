@@ -36,6 +36,7 @@ import {
   type ChantierRetainedQuote,
 } from "@/lib/chantiers/quote-links";
 import { quoteCanBeRetained } from "@/lib/quotes/retention";
+import { isCommercialQuoteLost } from "@/lib/commercial/lost-quotes";
 import type { NativeQuotesPayload } from "@/lib/quotes/store";
 
 type MutationBody = Record<string, unknown> & { action: string };
@@ -381,7 +382,10 @@ function AdminSpace({
                   <strong>{quote.finalPdf?.quoteNumber ?? quote.model.subject}</strong>
                   <small>
                     {quote.quoteKind === "TS" ? "TS" : "Devis"} · {quote.model.subject} ·{" "}
-                    {quote.variantName} · V{quote.version} · {QUOTE_STATUS_LABELS[quote.status]}
+                    {quote.variantName} · V{quote.version} ·{" "}
+                    {isCommercialQuoteLost(commercialCase, quote.id)
+                      ? "Perdu"
+                      : QUOTE_STATUS_LABELS[quote.status]}
                   </small>
                 </span>
                 <div className="chantierAdminQuoteActions">
@@ -399,7 +403,9 @@ function AdminSpace({
                     />
                   ) : null}
                   <a href={`/devis/${quote.id}`}>Ouvrir le devis</a>
-                  {canModify && quoteCanBeRetained(quote) ? (
+                  {canModify &&
+                  !isCommercialQuoteLost(commercialCase, quote.id) &&
+                  quoteCanBeRetained(quote) ? (
                     <button
                       type="button"
                       disabled={busy}

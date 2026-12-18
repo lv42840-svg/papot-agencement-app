@@ -38,6 +38,7 @@ export function validateRetainedQuoteSelection(
   commercialCaseId: string,
   retainedQuoteIds: readonly string[],
   confirmWithoutQuote: boolean,
+  lostQuoteIds: readonly string[] = [],
 ): NativeQuoteRecord[] {
   const payload = parseNativeQuotesPayload(source);
   if (new Set(retainedQuoteIds).size !== retainedQuoteIds.length) {
@@ -45,7 +46,9 @@ export function validateRetainedQuoteSelection(
   }
 
   const caseQuotes = payload.quotes.filter((quote) => quote.commercialCaseId === commercialCaseId);
-  const selectable = caseQuotes.filter(quoteCanBeRetained);
+  const selectable = caseQuotes.filter(
+    (quote) => !lostQuoteIds.includes(quote.id) && quoteCanBeRetained(quote),
+  );
   const selectableIds = new Set(selectable.map((quote) => quote.id));
 
   if (retainedQuoteIds.some((quoteId) => !selectableIds.has(quoteId))) {

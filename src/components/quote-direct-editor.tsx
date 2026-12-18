@@ -263,7 +263,7 @@ export function QuoteDirectEditor({
                 href={directInvoice ? "/facturation" : "/devis"}
                 className="secondaryButton quoteDirectBack"
               >
-                <ArrowLeft size={14} /> {directInvoice ? "Toutes les factures" : "Tous les devis"}
+                <ArrowLeft size={14} /> {directInvoice ? "Toutes les factures" : "Bibliothèque"}
               </Link>
               <QuoteComponentCheck quote={quote} />
             </div>
