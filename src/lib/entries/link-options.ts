@@ -2,6 +2,7 @@ export type EntryLinkOption = { id: string; label: string };
 export type EntryProjectOption = EntryLinkOption & {
   clientId: string | null;
   clientName: string;
+  historicalClientName?: string;
   chantierId: string | null;
   commercialCaseId: string | null;
 };

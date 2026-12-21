@@ -7,6 +7,8 @@ import {
   requireSpecialPermission,
 } from "@/lib/auth/permissions";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
+import { createClientsRepository } from "@/lib/clients/create-repository";
+import type { ClientRecord } from "@/lib/clients/domain";
 import type { ChantiersPayload } from "@/lib/chantiers/domain";
 import {
   chantierQuoteLineDisplay,
@@ -238,6 +240,13 @@ export async function POST(request: Request) {
         requireModuleRequestContext("commercial", "READ"),
       ]);
     }
+    let selectedClient: ClientRecord | undefined;
+    if (input.action === "relinkClient") {
+      await requireModuleRequestContext("clients", "READ");
+      const { clients } = await (await createClientsRepository()).load();
+      selectedClient = clients.find((client) => client.id === input.clientId && !client.isArchived);
+      if (!selectedClient) throw new Error("CHANTIER_CLIENT_NOT_FOUND");
+    }
     const loadQuoteData =
       mutationNeedsCommercialOrigin(input) || input.action === "linkExternalQuote";
 
@@ -358,6 +367,7 @@ export async function POST(request: Request) {
         actor,
         undefined,
         commercial && quotes ? { cases: commercial.cases, quotes: quotes.quotes } : undefined,
+        selectedClient,
       );
     });
 

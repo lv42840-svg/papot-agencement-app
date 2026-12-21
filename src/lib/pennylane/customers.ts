@@ -182,6 +182,29 @@ export function mergePennylaneIdentity(
   ) {
     throw new Error("PENNYLANE_CLIENT_SIRET_CONFLICT");
   }
+  if (!current.pennylaneId) {
+    // A first, explicit link still overwrites the local business identity without
+    // changing its UUID. Check evidence before touching every dossier using it.
+    const localName =
+      current.type === "PARTICULIER"
+        ? [current.firstName, current.lastName].filter(Boolean).join(" ")
+        : current.companyName;
+    const legalNameKey = (name: string) =>
+      normalizedClientIdentity(name)
+        .split(" ")
+        .filter((word) => !["sas", "sasu", "sa", "sarl", "eurl"].includes(word))
+        .join("");
+    const nameKey = legalNameKey(localName);
+    const sameName = Boolean(nameKey && nameKey === legalNameKey(customer.name));
+    const sameRegistration = Boolean(
+      current.siret &&
+        (current.siret === customer.fields.siret ||
+          (customer.siren && current.siret.startsWith(customer.siren))),
+    );
+    if (!sameName && !sameRegistration) {
+      throw new Error("PENNYLANE_CLIENT_IDENTITY_CONFLICT");
+    }
+  }
   return {
     ...current,
     ...customer.fields,

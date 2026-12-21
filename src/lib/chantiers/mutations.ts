@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { clientDisplayName, type ClientRecord } from "../clients/domain";
 import { commercialHasSignedQuote, type CommercialCase } from "../commercial/domain";
 import {
   MAX_EXTERNAL_QUOTE_REFERENCES,
@@ -54,6 +55,11 @@ export const chantierMutationSchema = z.discriminatedUnion("action", [
     action: z.literal("setTestMarker"),
     chantierId: z.string().uuid(),
     isTest: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("relinkClient"),
+    chantierId: z.string().uuid(),
+    clientId: z.string().uuid(),
   }),
   z.object({
     action: z.literal("updateDetails"),
@@ -405,6 +411,7 @@ export function applyChantierMutation(
   actor: ChantierActor,
   now: Date = new Date(),
   externalQuoteData?: ExternalQuoteData,
+  selectedClient?: ClientRecord,
 ): ChantierMutationResult {
   const payload = structuredClone(parseChantiersPayload(rawSource));
   const item = findChantier(payload, input.chantierId);
@@ -460,13 +467,45 @@ export function applyChantierMutation(
     return { payload, focusChantierId: item.id };
   }
 
+  if (input.action === "relinkClient") {
+    if (item.status === "ARCHIVED") throw new Error("CHANTIER_ARCHIVED_READ_ONLY");
+    if (!selectedClient || selectedClient.id !== input.clientId || selectedClient.isArchived) {
+      throw new Error("CHANTIER_CLIENT_NOT_FOUND");
+    }
+    const previousLabel = item.clientName ?? "Non renseigné";
+    const nextLabel = clientDisplayName(selectedClient);
+    const contact = selectedClient.contacts.find((entry) => entry.isPrimary);
+    // Keep chantier and commercial/document links intact. Refresh only the identity
+    // and contact details copied from the registry, not the location of the works.
+    item.clientId = selectedClient.id;
+    item.clientName = nextLabel;
+    item.companyName = selectedClient.companyName || null;
+    item.contactName = contact
+      ? [contact.firstName, contact.lastName].filter(Boolean).join(" ") || null
+      : null;
+    item.contactPhone = contact?.phone || selectedClient.phone || null;
+    item.contactEmail = contact?.email || selectedClient.email || null;
+    touch(item, actor, now);
+    history(
+      item,
+      actor.displayName,
+      "DETAILS_UPDATED",
+      `Fiche client sélectionnée : ${nextLabel} (ancien libellé chantier : ${previousLabel}).`,
+      now,
+    );
+    return { payload, focusChantierId: item.id };
+  }
+
   if (input.action === "updateDetails") {
     if (item.status === "ARCHIVED") throw new Error("CHANTIER_ARCHIVED_READ_ONLY");
     item.number = text(input.number);
     item.reference = text(input.reference);
     item.name = input.name;
-    item.clientName = text(input.clientName);
-    item.companyName = text(input.companyName);
+    // A free-text details edit must not overwrite the identity of a linked client.
+    if (!item.clientId && !item.sourceCommercialCaseId) {
+      item.clientName = text(input.clientName);
+      item.companyName = text(input.companyName);
+    }
     item.siteLabel = text(input.siteLabel);
     item.contactName = text(input.contactName);
     item.contactPhone = text(input.contactPhone);

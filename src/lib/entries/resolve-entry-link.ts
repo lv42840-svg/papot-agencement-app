@@ -1,5 +1,6 @@
 import "server-only";
 import { hasModuleAccess } from "@/lib/auth/permissions";
+import { chantierClientId } from "@/lib/chantiers/client-link";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { createClientsRepository } from "@/lib/clients/create-repository";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
@@ -18,11 +19,13 @@ export async function resolveEntryLink(
     const chantier = chantiers.find((item) => item.id === chantierId && item.status === "ACTIVE");
     if (!chantier) throw new Error("CHANTIER_NOT_FOUND");
     commercialCaseId = chantier.sourceCommercialCaseId;
-    clientId = chantier.clientId ?? null;
-    if (!clientId && commercialCaseId) {
-      const { cases } = await createCommercialRepository().load();
-      clientId = cases.find((item) => item.id === commercialCaseId)?.clientId ?? null;
-    }
+    const origin =
+      !chantier.clientId && commercialCaseId
+        ? (await createCommercialRepository().load()).cases.find(
+            (item) => item.id === commercialCaseId,
+          )
+        : undefined;
+    clientId = chantierClientId(chantier, origin);
   } else {
     if (clientId) {
       const repository = await createClientsRepository();
