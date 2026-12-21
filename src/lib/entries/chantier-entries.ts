@@ -1,8 +1,10 @@
 import type { ChantierRecord } from "@/lib/chantiers/domain";
-import type { EntryRecord } from "@/lib/entries/domain";
+import type { EntryAttachment, EntryRecord } from "@/lib/entries/domain";
 
-export function chantierEntrySummaries(
-  chantier: Pick<ChantierRecord, "id" | "sourceEntryId" | "sourceCommercialCaseId">,
+type ChantierEntryScope = Pick<ChantierRecord, "id" | "sourceEntryId" | "sourceCommercialCaseId">;
+
+function linkedChantierEntries(
+  chantier: ChantierEntryScope,
   entries: EntryRecord[],
   sourceEntryId?: string | null,
 ) {
@@ -22,11 +24,22 @@ export function chantierEntrySummaries(
     return false;
   }
 
-  return entries
-    .filter(isLinked)
+  return entries.filter(isLinked);
+}
+
+function entryLabel(entry: EntryRecord) {
+  return entry.nextAction || entry.structuredDescription || entry.rawText;
+}
+
+export function chantierEntrySummaries(
+  chantier: ChantierEntryScope,
+  entries: EntryRecord[],
+  sourceEntryId?: string | null,
+) {
+  return linkedChantierEntries(chantier, entries, sourceEntryId)
     .map((entry) => ({
       id: entry.id,
-      label: entry.nextAction || entry.structuredDescription || entry.rawText,
+      label: entryLabel(entry),
       assignee: entry.assigneeName,
       dueDate: entry.dueDate,
       priority: entry.priority,
@@ -41,3 +54,39 @@ export function chantierEntrySummaries(
 }
 
 export type ChantierEntrySummary = ReturnType<typeof chantierEntrySummaries>[number];
+
+export type ChantierTaskDocument = Pick<
+  EntryAttachment,
+  "id" | "fileName" | "contentType" | "sizeBytes" | "uploadedAt" | "uploadedByName"
+> & {
+  entryId: string;
+  entryLabel: string;
+};
+
+export function chantierTaskDocuments(
+  chantier: ChantierEntryScope,
+  entries: EntryRecord[],
+  sourceEntryId?: string | null,
+): ChantierTaskDocument[] {
+  return linkedChantierEntries(chantier, entries, sourceEntryId)
+    .flatMap((entry) =>
+      entry.attachments.map(
+        ({ id, fileName, contentType, sizeBytes, uploadedAt, uploadedByName }) => ({
+          id,
+          fileName,
+          contentType,
+          sizeBytes,
+          uploadedAt,
+          uploadedByName,
+          entryId: entry.id,
+          entryLabel: entryLabel(entry),
+        }),
+      ),
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt) ||
+        a.fileName.localeCompare(b.fileName, "fr") ||
+        a.id.localeCompare(b.id),
+    );
+}

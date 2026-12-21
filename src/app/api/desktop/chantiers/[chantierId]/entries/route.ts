@@ -3,13 +3,13 @@ import { requireModuleRequestContext } from "@/lib/auth/module-request-context";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { createEntriesRepository } from "@/lib/entries/create-repository";
-import { chantierEntrySummaries } from "@/lib/entries/chantier-entries";
+import { chantierEntrySummaries, chantierTaskDocuments } from "@/lib/entries/chantier-entries";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ chantierId: string }> },
 ) {
   const headers = { "Cache-Control": "no-store" };
@@ -28,8 +28,11 @@ export async function GET(
     const sourceEntryId = commercial?.cases.find(
       (item) => item.id === chantier.sourceCommercialCaseId,
     )?.sourceEntryId;
+    const documentsOnly = new URL(request.url).searchParams.get("view") === "documents";
     return NextResponse.json(
-      { entries: chantierEntrySummaries(chantier, payload.entries, sourceEntryId) },
+      documentsOnly
+        ? { documents: chantierTaskDocuments(chantier, payload.entries, sourceEntryId) }
+        : { entries: chantierEntrySummaries(chantier, payload.entries, sourceEntryId) },
       { headers },
     );
   } catch (error) {
