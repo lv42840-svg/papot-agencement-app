@@ -9,12 +9,14 @@ import {
   FilePlus2,
   RefreshCw,
   Send,
+  Trash2,
   WifiOff,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   draftToJsonPayload,
-  listOfflineEntries,
+  isOfflineEntryExpired,
+  readOfflineEntryQueue,
   queueOfflineEntry,
   removeOfflineEntry,
   type OfflineEntryDraft,
@@ -40,47 +42,65 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [online, setOnline] = useState(true);
-  const [queuedCount, setQueuedCount] = useState(0);
+  const [queued, setQueued] = useState<OfflineEntryDraft[]>([]);
+  const [expiredCount, setExpiredCount] = useState(0);
+  const [showQueue, setShowQueue] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const queueBusy = useRef(false);
   const cameraRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
 
-  const refreshQueuedCount = useCallback(async () => {
-    const queued = await listOfflineEntries(userId);
-    setQueuedCount(queued.length);
+  const refreshQueue = useCallback(async () => {
+    const state = await readOfflineEntryQueue(userId);
+    setQueued(state.pending);
+    if (state.expiredCount) setExpiredCount((count) => count + state.expiredCount);
+    return state.pending;
   }, [userId]);
 
   const syncQueuedEntries = useCallback(async () => {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || queueBusy.current) return;
+    queueBusy.current = true;
     setSyncing(true);
     setError(null);
+    setSuccess(false);
     try {
-      const queued = await listOfflineEntries(userId);
-      for (const draft of queued) {
-        await queueOfflineEntry(draft);
-        const response = await fetch("/api/mobile/entries/capture", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(await draftToJsonPayload(draft)),
-        });
-        if (!response.ok) {
-          const body = (await response.json()) as { error?: string };
-          throw new Error(body.error ?? "Synchronisation impossible");
+      const pending = await refreshQueue();
+      let pushed = 0;
+      let failed = 0;
+      for (const draft of pending) {
+        if (isOfflineEntryExpired(draft.createdAt, Date.now())) continue;
+        try {
+          await sendDraft(draft);
+          await removeOfflineEntry(draft.id, userId);
+          pushed++;
+        } catch {
+          failed++;
         }
-        await removeOfflineEntry(draft.id, userId);
       }
-      await refreshQueuedCount();
-      if (queued.length > 0) setSuccess(true);
-    } catch (syncError) {
-      setError(syncError instanceof Error ? syncError.message : "Synchronisation impossible");
+      await refreshQueue();
+      if (failed) {
+        setError("Des entrées restent en attente. Tu peux réessayer ou les retirer de la file.");
+      } else if (pushed) {
+        setSuccess(true);
+      }
+    } catch {
+      setError("Impossible de lire la file des entrées en attente.");
     } finally {
+      queueBusy.current = false;
       setSyncing(false);
     }
-  }, [refreshQueuedCount, userId]);
+  }, [refreshQueue, userId]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
-    void refreshQueuedCount();
+    const refresh = () => {
+      if (queueBusy.current || document.visibilityState === "hidden") return;
+      void refreshQueue().catch(() =>
+        setError("Impossible de lire la file des entrées en attente."),
+      );
+    };
+    refresh();
 
     // Remove the legacy shared customer cache; never load it for another account.
     localStorage.removeItem("papot-mobile-entry-context");
@@ -98,14 +118,39 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
       void syncQueuedEntries();
     };
     const handleOffline = () => setOnline(false);
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
     return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [refreshQueuedCount, syncQueuedEntries]);
+  }, [refreshQueue, syncQueuedEntries]);
+
+  async function discardDraft(draft: OfflineEntryDraft) {
+    if (queueBusy.current) return;
+    if (
+      !window.confirm("Supprimer définitivement cette entrée non envoyée et ses pièces jointes ?")
+    ) {
+      return;
+    }
+    queueBusy.current = true;
+    setRemovingId(draft.id);
+    try {
+      await removeOfflineEntry(draft.id, userId);
+      await refreshQueue();
+      setError(null);
+    } catch {
+      setError("Impossible de retirer cette entrée pour le moment.");
+    } finally {
+      setRemovingId(null);
+      queueBusy.current = false;
+    }
+  }
 
   function addFiles(next: File[]) {
     setFiles((current) => [...current, ...next].slice(0, 12));
@@ -119,35 +164,16 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
     setFiles([]);
   }
 
-  async function saveOfflineDraft(): Promise<void> {
-    const draft: OfflineEntryDraft = {
-      ownerUserId: userId,
-      id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
-      rawText,
-      priority,
-      tagIds,
-      ...link,
-      files,
-    };
-    await queueOfflineEntry(draft);
-    await refreshQueuedCount();
-    resetForm();
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!rawText.trim()) return;
+    if (!rawText.trim() || queueBusy.current) return;
+    queueBusy.current = true;
     setBusy(true);
     setError(null);
     setSuccess(false);
 
+    let savedLocally = false;
     try {
-      if (!navigator.onLine) {
-        await saveOfflineDraft();
-        return;
-      }
-
       const draft: OfflineEntryDraft = {
         ownerUserId: userId,
         id: crypto.randomUUID(),
@@ -159,27 +185,24 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
         files,
       };
       await queueOfflineEntry(draft);
-      const response = await fetch("/api/mobile/entries/capture", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(await draftToJsonPayload(draft)),
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Envoi impossible");
-      await removeOfflineEntry(draft.id, userId);
-      await refreshQueuedCount();
+      savedLocally = true;
       resetForm();
-      setSuccess(true);
-    } catch (submitError) {
-      if (!navigator.onLine || submitError instanceof TypeError) {
-        await refreshQueuedCount();
-        resetForm();
-        setOnline(false);
-      } else {
-        setError(submitError instanceof Error ? submitError.message : "Envoi impossible");
+      if (navigator.onLine) {
+        await sendDraft(draft);
+        await removeOfflineEntry(draft.id, userId);
+        setSuccess(true);
       }
+    } catch {
+      setError(
+        savedLocally
+          ? "L’entrée est en attente sur cet appareil. Tu peux réessayer depuis la file."
+          : "Impossible d’enregistrer l’entrée sur cet appareil. Le formulaire est conservé.",
+      );
     } finally {
+      setOnline(navigator.onLine);
+      await refreshQueue().catch(() => undefined);
       setBusy(false);
+      queueBusy.current = false;
     }
   }
 
@@ -198,18 +221,54 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
           <WifiOff size={18} /> Hors ligne. Les captures restent sur l’iPhone.
         </div>
       ) : null}
-      {queuedCount > 0 ? (
-        <div className="mobileCaptureQueue">
-          <strong>
-            {queuedCount} entrée{queuedCount > 1 ? "s" : ""} en attente
-          </strong>
-          <button
-            type="button"
-            disabled={!online || syncing}
-            onClick={() => void syncQueuedEntries()}
-          >
-            <RefreshCw size={15} /> {syncing ? "Synchronisation..." : "Synchroniser"}
-          </button>
+      {queued.length > 0 ? (
+        <section className="mobileCaptureQueue" aria-label="Entrées en attente">
+          <div className="mobileCaptureQueueHeader">
+            <strong>
+              {queued.length} entrée{queued.length > 1 ? "s" : ""} en attente
+            </strong>
+            <div className="mobileCaptureQueueActions">
+              <button
+                type="button"
+                aria-expanded={showQueue}
+                onClick={() => setShowQueue((current) => !current)}
+              >
+                Gérer
+              </button>
+              <button
+                type="button"
+                disabled={!online || busy || syncing || !!removingId}
+                onClick={() => void syncQueuedEntries()}
+              >
+                <RefreshCw size={15} /> {syncing ? "Synchronisation..." : "Synchroniser"}
+              </button>
+            </div>
+          </div>
+          <span>Les entrées non envoyées sont supprimées au bout de 7 jours.</span>
+          {showQueue ? (
+            <ul className="mobileCaptureQueueList">
+              {queued.map((draft) => (
+                <li key={draft.id}>
+                  <span>{draft.rawText}</span>
+                  <button
+                    type="button"
+                    disabled={busy || syncing || !!removingId}
+                    aria-label={`Retirer l’entrée : ${draft.rawText}`}
+                    onClick={() => void discardDraft(draft)}
+                  >
+                    <Trash2 size={15} /> Retirer
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+      {expiredCount ? (
+        <div className="mobileCaptureMessage isOffline" role="status">
+          {expiredCount === 1
+            ? "1 entrée non envoyée a été supprimée après 7 jours."
+            : `${expiredCount} entrées non envoyées ont été supprimées après 7 jours.`}
         </div>
       ) : null}
       {error ? <div className="mobileCaptureMessage isError">{error}</div> : null}
@@ -307,11 +366,25 @@ export function MobileEntryCapture({ userId }: { userId: string }) {
           </div>
         ) : null}
 
-        <button className="mobileSubmitButton" type="submit" disabled={busy || !rawText.trim()}>
+        <button
+          className="mobileSubmitButton"
+          type="submit"
+          disabled={busy || syncing || !!removingId || !rawText.trim()}
+        >
           <Send size={18} />{" "}
           {busy ? "Enregistrement..." : online ? "Envoyer l’entrée" : "Garder hors ligne"}
         </button>
       </form>
     </main>
   );
+}
+
+async function sendDraft(draft: OfflineEntryDraft): Promise<void> {
+  const response = await fetch("/api/mobile/entries/capture", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(await draftToJsonPayload(draft)),
+  });
+  const result = (await response.json()) as { focusEntryId?: string };
+  if (!response.ok || !result.focusEntryId) throw new Error("CAPTURE_NOT_CONFIRMED");
 }
