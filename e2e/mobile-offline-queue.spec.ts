@@ -20,7 +20,7 @@ test("Capture : purge à 7 jours et retrait manuel", async ({ page, request }) =
   const userId = users.users.find(
     (user: { username: string }) => user.username === "audit-admin",
   ).id;
-  await page.goto("/capture");
+  // Seed the queue before Capture mounts, otherwise it may purge before the assertion page opens.
   const demoQueueIds = await page.evaluate(async (ownerUserId) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open("papot-agencement-mobile", 1);
@@ -61,7 +61,7 @@ test("Capture : purge à 7 jours et retrait manuel", async ({ page, request }) =
     }
     return ids;
   }, userId);
-  await page.reload();
+  await page.goto("/capture");
   const queueRegion = page.getByRole("region", { name: "Entrées en attente" });
   await expect(queueRegion.getByText("1 entrée en attente", { exact: true })).toBeVisible();
   await expect(page.getByText("1 entrée non envoyée a été supprimée après 7 jours.")).toBeVisible();
