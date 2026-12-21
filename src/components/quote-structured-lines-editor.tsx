@@ -1706,7 +1706,12 @@ export function QuoteStructuredLinesEditor({
     const baseLineTotalCents = Math.round(line.quantity * salePriceCents);
     const adjustedLine = adjustedLinesById.get(line.id);
     const lineTotalCents = adjustedLine?.saleCents ?? baseLineTotalCents;
+    // Le total exact est ventilé en centimes par le moteur ; le PU affiché en découle.
     const adjustmentDeltaCents = lineTotalCents - baseLineTotalCents;
+    const displayUnitPriceCents =
+      adjustmentDeltaCents !== 0 && line.quantity > 0
+        ? lineTotalCents / line.quantity
+        : salePriceCents;
     const directOption = directOptionForItem(line.id);
 
     return (
@@ -1742,7 +1747,7 @@ export function QuoteStructuredLinesEditor({
           <span>{line.quantityFormula ?? line.quantity}</span>
           <span>{line.unit || "—"}</span>
           <div className="quotePriceCell">
-            <strong>{formatMoney(salePriceCents)}</strong>
+            <strong>{formatMoney(displayUnitPriceCents)}</strong>
             {line.forcedUnitPriceCents !== undefined ? (
               <small className="quoteForcedBadge">
                 <LockKeyhole size={10} aria-hidden="true" /> Forcé
