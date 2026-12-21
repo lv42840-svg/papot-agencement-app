@@ -46,6 +46,7 @@ import {
   type CommercialDocument,
   type CommercialPayload,
 } from "@/lib/commercial/domain";
+import type { ChantierTaskDocument } from "@/lib/entries/chantier-entries";
 import type { ChantierPlanningCloseWarning } from "@/lib/planning/domain";
 import { quoteHref } from "@/lib/quotes/navigation";
 import { quoteDocumentStatusLabel } from "@/lib/quotes/domain";
@@ -203,6 +204,38 @@ function documentHref(
   return `/api/desktop/commercial/${item.id}/documents/${document.id}${download ? "?download=1" : ""}`;
 }
 
+type TaskDocumentsState =
+  | { status: "loading" | "unavailable" | "forbidden" }
+  | { status: "ready"; documents: ChantierTaskDocument[] };
+
+function useTaskDocuments(chantierId: string, documentsTabOpen: boolean, refresh: number) {
+  const [snapshot, setSnapshot] = useState<{ chantierId: string; state: TaskDocumentsState }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    function publish(state: TaskDocumentsState) {
+      if (!controller.signal.aborted) setSnapshot({ chantierId, state });
+    }
+    fetch(`/api/desktop/chantiers/${encodeURIComponent(chantierId)}/entries?view=documents`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (response.status === 401 || response.status === 403) {
+          publish({ status: "forbidden" });
+          return;
+        }
+        if (!response.ok) throw new Error("CHANTIER_TASK_DOCUMENTS_UNAVAILABLE");
+        const { documents } = (await response.json()) as { documents: ChantierTaskDocument[] };
+        publish({ status: "ready", documents });
+      })
+      .catch(() => publish({ status: "unavailable" }));
+    return () => controller.abort();
+    // Refresh on entry/exit of the tab as well as on explicit reload of the chantier.
+  }, [chantierId, documentsTabOpen, refresh]);
+
+  return snapshot?.chantierId === chantierId ? snapshot.state : { status: "loading" as const };
+}
+
 function statusTone(item: ChantierRecord): string {
   if (item.status === "DONE") return "done";
   if (item.status === "CANCELLED") return "cancelled";
@@ -229,6 +262,8 @@ export function ChantierWorkspace({
   const [notice, setNotice] = useState<string | null>(null);
   const [showQuoteHistory, setShowQuoteHistory] = useState(false);
   const [activeTab, setActiveTab] = useState<ChantierTab>("client");
+  const [documentsRefresh, setDocumentsRefresh] = useState(0);
+  const taskDocuments = useTaskDocuments(chantierId, activeTab === "documents", documentsRefresh);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -463,7 +498,9 @@ export function ChantierWorkspace({
       id: "documents",
       label: "Documents",
       icon: Paperclip,
-      badge: commercialCase?.documents.length ?? 0,
+      badge:
+        (commercialCase?.documents.length ?? 0) +
+        (taskDocuments.status === "ready" ? taskDocuments.documents.length : 0),
     },
     { id: "capacity", label: "Charge", icon: CalendarClock },
     { id: "profitability", label: "Rentabilité", icon: BadgeEuro },
@@ -525,7 +562,10 @@ export function ChantierWorkspace({
           <button
             type="button"
             className="chantierRefresh"
-            onClick={() => void load()}
+            onClick={() => {
+              setDocumentsRefresh((version) => version + 1);
+              void load();
+            }}
             disabled={busy}
           >
             <RefreshCw size={14} /> Actualiser
@@ -675,6 +715,7 @@ export function ChantierWorkspace({
           <DocumentsTab
             chantier={chantier}
             commercialCase={commercialCase}
+            taskDocuments={taskDocuments}
             openQuoteUpload={
               canUploadSignedQuote && hasSignableQuote
                 ? () => {
@@ -1480,18 +1521,21 @@ function ChantierQuoteRow({
 function DocumentsTab({
   chantier,
   commercialCase,
+  taskDocuments,
   openQuoteUpload,
 }: {
   chantier: ChantierRecord;
   commercialCase: CommercialCase | null;
+  taskDocuments: TaskDocumentsState;
   openQuoteUpload?: () => void;
 }) {
   const documents = commercialCase?.documents ?? [];
+  const taskCount = taskDocuments.status === "ready" ? taskDocuments.documents.length : 0;
   return (
     <section className="chantierCard">
       <div className="chantierSectionTitle">
         <Paperclip size={17} /> Documents liés{" "}
-        <span className="chantierCountPill">{documents.length}</span>
+        <span className="chantierCountPill">{documents.length + taskCount}</span>
       </div>
       {openQuoteUpload ? (
         <button type="button" className="secondaryButton" onClick={openQuoteUpload}>
@@ -1499,9 +1543,8 @@ function DocumentsTab({
         </button>
       ) : null}
       <p className="chantierHint">
-        Les documents déjà présents dans l&apos;affaire commerciale restent référencés ici sans
-        copie physique. Les nouveaux documents propres au chantier seront raccordés au même système
-        documentaire.
+        Les documents de l&apos;affaire et les pièces jointes des tâches rattachées sont accessibles
+        ici sans copie du fichier d&apos;origine.
       </p>
       {documents.length === 0 ? (
         <div className="chantierDocumentsEmpty">
@@ -1517,6 +1560,45 @@ function DocumentsTab({
           )}
         </div>
       )}
+      {taskDocuments.status !== "forbidden" ? (
+        <section className="chantierTaskDocuments" aria-label="Pièces jointes des tâches">
+          <div className="chantierSectionTitle">
+            <Paperclip size={15} /> Pièces jointes des tâches
+            {taskDocuments.status === "ready" ? (
+              <span className="chantierCountPill">{taskCount}</span>
+            ) : null}
+          </div>
+          {taskDocuments.status === "loading" ? (
+            <p className="chantierHint">Chargement des pièces jointes…</p>
+          ) : taskDocuments.status === "unavailable" ? (
+            <p className="chantierHint" role="status">
+              Impossible de charger les pièces jointes des tâches.
+            </p>
+          ) : taskDocuments.status === "ready" && taskDocuments.documents.length ? (
+            <div className="chantierDocuments">
+              {taskDocuments.documents.map((document) => {
+                const entry = encodeURIComponent(document.entryId);
+                const url = `/api/desktop/entries/${entry}/attachments/${encodeURIComponent(document.id)}`;
+                return (
+                  <DocumentFileRow
+                    key={`${document.entryId}:${document.id}`}
+                    document={document}
+                    url={url}
+                    downloadUrl={`${url}?download=1`}
+                    origin={
+                      <Link className="chantierDocumentOrigin" href={`/entrees?entree=${entry}`}>
+                        Tâche : {document.entryLabel}
+                      </Link>
+                    }
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <p className="chantierHint">Aucune pièce jointe dans les tâches rattachées.</p>
+          )}
+        </section>
+      ) : null}
       <div className="chantierLaunchDocState">
         <div>
           <span>Devis</span>
@@ -1550,11 +1632,36 @@ function DocumentsTab({
 }
 
 function DocumentRow({ item, document }: { item: CommercialCase; document: CommercialDocument }) {
+  return (
+    <DocumentFileRow
+      document={document}
+      url={documentHref(item, document)}
+      downloadUrl={documentHref(item, document, true)}
+      signedQuote={isCommercialSignedQuote(document)}
+    />
+  );
+}
+
+function DocumentFileRow({
+  document,
+  url,
+  downloadUrl,
+  signedQuote,
+  origin,
+}: {
+  document: Pick<
+    ChantierTaskDocument,
+    "fileName" | "contentType" | "sizeBytes" | "uploadedAt" | "uploadedByName"
+  >;
+  url: string;
+  downloadUrl: string;
+  signedQuote?: boolean;
+  origin?: React.ReactNode;
+}) {
   const [preview, setPreview] = useState(false);
   const image = document.contentType.startsWith("image/");
   const pdf = document.contentType === "application/pdf";
   const Icon = image ? ImageIcon : FileText;
-  const url = documentHref(item, document);
   return (
     <div className="chantierDocumentRow">
       <span className="chantierDocumentIcon">
@@ -1563,10 +1670,11 @@ function DocumentRow({ item, document }: { item: CommercialCase; document: Comme
       <div className="chantierDocumentMeta">
         <strong>{document.fileName}</strong>
         <small>
-          {isCommercialSignedQuote(document) ? "Devis signé · " : ""}
+          {signedQuote ? "Devis signé · " : ""}
           {formatBytes(document.sizeBytes)} · {document.uploadedByName} ·{" "}
           {formatDateTime(document.uploadedAt)}
         </small>
+        {origin}
       </div>
       <div className="chantierDocumentActions">
         {image || pdf ? (
@@ -1578,7 +1686,7 @@ function DocumentRow({ item, document }: { item: CommercialCase; document: Comme
             <Eye size={14} /> {preview ? "Fermer" : "Aperçu"}
           </button>
         ) : null}
-        <a className="secondaryButton" href={documentHref(item, document, true)}>
+        <a className="secondaryButton" href={downloadUrl}>
           <Download size={14} /> Télécharger
         </a>
       </div>
@@ -2147,6 +2255,17 @@ function ChantierStyles() {
       .chantierDocuments {
         display: grid;
         gap: 7px;
+      }
+      .chantierTaskDocuments {
+        display: grid;
+        gap: 8px;
+        padding-top: 12px;
+        border-top: 1px solid #eeeaf3;
+      }
+      .chantierDocumentOrigin {
+        color: #604bb5;
+        font-size: 11px;
+        overflow-wrap: anywhere;
       }
       .chantierDocumentsEmpty {
         min-height: 180px;

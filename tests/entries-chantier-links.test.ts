@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { chantierEntrySummaries } from "../src/lib/entries/chantier-entries";
+import { chantierEntrySummaries, chantierTaskDocuments } from "../src/lib/entries/chantier-entries";
 import { createInitialEntriesPayload, parseEntriesPayload } from "../src/lib/entries/domain";
 import { searchEntryOptions } from "../src/lib/entries/link-options";
 import { applyEntriesMutation } from "../src/lib/entries/mutations";
@@ -86,6 +86,76 @@ describe("Rattachement chantier des entrées", () => {
     });
     expect(chantierEntrySummaries(chantier, updated.entries)).toEqual([]);
     expect(chantierEntrySummaries({ ...chantier, id: otherId }, updated.entries)).toHaveLength(1);
+  });
+
+  it("référence les fichiers déjà déposés, sans copie ni fuite du chemin de stockage", () => {
+    const current = created({ chantierId: chantier.id }).entries[0];
+    const other = created({ chantierId: otherId, clientId }).entries[0];
+    const old = created({ commercialCaseId: chantier.sourceCommercialCaseId }).entries[0];
+    const plain = created({ clientId }).entries[0];
+    const file = {
+      id: randomUUID(),
+      fileName: "Plan.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 36,
+      storagePath: "documents/entries/private/Plan.pdf",
+      sha256: "f".repeat(64),
+      uploadedAt: "2026-12-21T11:00:00Z",
+      uploadedByName: actor.displayName,
+    };
+    current.attachments = [file];
+    old.attachments = [{ ...file, id: randomUUID(), uploadedAt: "2026-12-21T11:02:00Z" }];
+    other.attachments = [{ ...file, id: randomUUID() }];
+    plain.attachments = [{ ...file, id: randomUUID() }];
+    current.status = "DONE";
+    const documents = chantierTaskDocuments(chantier, [current, other, old, plain]);
+    expect(documents.map(({ entryId }) => entryId)).toEqual([old.id, current.id]);
+    expect(documents[1]).toEqual({
+      id: file.id,
+      entryId: current.id,
+      entryLabel: current.rawText,
+      fileName: file.fileName,
+      contentType: file.contentType,
+      sizeBytes: file.sizeBytes,
+      uploadedAt: file.uploadedAt,
+      uploadedByName: file.uploadedByName,
+    });
+    expect(current.attachments[0]).toEqual(file);
+  });
+
+  it("suit le rattachement courant et retire la référence en cas de détachement", () => {
+    const initial = created({ chantierId: chantier.id });
+    const [entry] = initial.entries;
+    const id = randomUUID();
+    entry.attachments = [
+      {
+        id,
+        fileName: "rapport.txt",
+        contentType: "text/plain",
+        sizeBytes: 2,
+        storagePath: "documents/entries/rapport.txt",
+        sha256: "f".repeat(64),
+        uploadedAt: "2026-12-21T11:00:00Z",
+        uploadedByName: actor.displayName,
+      },
+    ];
+    const reassign = (payload: typeof initial, chantierId: string | null) =>
+      applyEntriesMutation(
+        payload,
+        {
+          action: "updateLink",
+          entryId: entry.id,
+          clientId: null,
+          commercialCaseId: null,
+          chantierId,
+        },
+        actor,
+      ).payload;
+    const moved = reassign(initial, otherId);
+    const target = { ...chantier, id: otherId };
+    expect(chantierTaskDocuments(chantier, moved.entries)).toEqual([]);
+    expect(chantierTaskDocuments(target, moved.entries)).toMatchObject([{ id, entryId: entry.id }]);
+    expect(chantierTaskDocuments(target, reassign(moved, null).entries, entry.id)).toEqual([]);
   });
 
   it("synchronise le lien hors connexion et accepte les anciens brouillons", async () => {
