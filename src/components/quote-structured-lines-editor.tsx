@@ -1707,9 +1707,11 @@ export function QuoteStructuredLinesEditor({
     const adjustedLine = adjustedLinesById.get(line.id);
     const lineTotalCents = adjustedLine?.saleCents ?? baseLineTotalCents;
     // Le total exact est ventilé en centimes par le moteur ; le PU affiché en découle.
-    const displayUnitPriceCents =
-      line.quantity > 0 ? lineTotalCents / line.quantity : salePriceCents;
     const adjustmentDeltaCents = lineTotalCents - baseLineTotalCents;
+    const displayUnitPriceCents =
+      adjustmentDeltaCents !== 0 && line.quantity > 0
+        ? lineTotalCents / line.quantity
+        : salePriceCents;
     const directOption = directOptionForItem(line.id);
 
     return (

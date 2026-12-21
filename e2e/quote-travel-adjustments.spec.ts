@@ -16,7 +16,10 @@ test("la ventilation du trajet est comptée une seule fois dans les lignes du de
     },
   });
   expect([200, 409]).toContain(bootstrap.status());
+  await page.goto("/login");
+  const origin = new URL(page.url()).origin;
   const login = await page.request.post("/api/auth/login", {
+    maxRetries: 1,
     data: { username: "audit-admin", password: "Isolated-test-password-2026" },
   });
   expect(login.ok(), await login.text()).toBeTruthy();
@@ -33,7 +36,7 @@ test("la ventilation du trajet est comptée une seule fois dans les lignes du de
   }> => {
     const response = await page.request.post(path, {
       data,
-      headers: quote ? { "If-Match": `"${quote.updatedAt}"` } : undefined,
+      headers: quote ? { origin, "If-Match": `"${quote.updatedAt}"` } : { origin },
     });
     expect(response.ok(), await response.text()).toBeTruthy();
     return response.json();
@@ -58,6 +61,8 @@ test("la ventilation du trajet est comptée une seule fois dans les lignes du de
     commercialCaseId: affair.focusCaseId,
     subject: "Ventilation trajet devis",
     issueDate: "2026-12-01",
+    quoteOwnerName: "Audit Admin",
+    quoteDueDate: "2026-12-22",
     paymentTerms: "30 jours",
   });
   const quoteId = draft.focusQuoteId;
@@ -70,7 +75,7 @@ test("la ventilation du trajet est comptée une seule fois dans les lignes du de
   for (const [description, quantityInput, forcedUnitPriceCents] of [
     ["Bloc simple trajet", "1", 64400],
     ["Bloc double trajet", "2", 10000],
-    ["Bloc option trajet", "2", 15000],
+    ["Bloc option trajet", "0,25", 120001],
   ] as const) {
     const saved = await post(
       "/api/desktop/quotes",
@@ -145,6 +150,7 @@ test("la ventilation du trajet est comptée une seule fois dans les lignes du de
   await expect(row("Bloc double trajet").locator(".quotePriceCell")).toContainText("150,67");
   await expect(row("Bloc double trajet").locator(".quoteLineTotal")).toHaveText(/301,33/);
   await expect(row("Bloc double trajet").locator(".quoteLineTotalCell")).toContainText("101,33");
+  await expect(row("Bloc option trajet").locator(".quotePriceCell")).toContainText(/1\s200,01/);
   await expect(row("Bloc option trajet").locator(".quoteLineTotal")).toHaveText(/300,00/);
   await expect(row("Bloc option trajet").locator(".quoteLineTotalCell")).not.toContainText(
     "ajustements",
