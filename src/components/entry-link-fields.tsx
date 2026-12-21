@@ -54,6 +54,12 @@ export function EntryLinkFields({
           });
         }}
       />
+      {activeProject?.historicalClientName ? (
+        <p role="status">
+          Client à vérifier : le dossier indique « {activeProject.historicalClientName} », mais la
+          fiche rattachée est « {activeProject.clientName} ».
+        </p>
+      ) : null}
     </>
   );
 }

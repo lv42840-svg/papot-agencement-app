@@ -27,6 +27,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChantierOperationalWorkspace } from "@/components/chantier-operational-workspace";
 import { ChantierExternalQuotes } from "@/components/chantier-external-quotes";
+import { EntrySearchPicker } from "@/components/entry-search-picker";
+import { chantierClientId, hasDifferentClientLabel } from "@/lib/chantiers/client-link";
 import { TestDataMarker } from "@/components/test-data-marker";
 import { ChantierProfitabilityPanel } from "@/components/chantier-profitability-panel";
 import { ChantierBillingTab } from "@/components/chantier-billing-tab";
@@ -104,6 +106,7 @@ const errorMessages: Record<string, string> = {
   DESKTOP_RUNTIME_NOT_CONFIGURED: "Le poste PAPOT n'est pas configuré.",
   CHANTIERS_LOCKED: "Le chantier est modifié sur un autre poste. Réessaie dans quelques secondes.",
   CHANTIERS_VERSION_CONFLICT: "Le chantier a changé sur un autre poste. Actualise puis réessaie.",
+  CHANTIER_CLIENT_NOT_FOUND: "La fiche client n’existe plus ou est archivée.",
   CHANTIER_NOT_FOUND: "Ce chantier n'existe plus.",
   CHANTIER_ARCHIVED_READ_ONLY:
     "Ce chantier est archivé. Réactive-le avant de modifier ses données.",
@@ -321,7 +324,7 @@ export function ChantierWorkspace({
   const clientRecord = useMemo(
     () =>
       clientsSnapshot?.payload.clients.find(
-        (client) => client.id === (commercialCase?.clientId ?? chantier?.clientId),
+        (client) => client.id === (chantier ? chantierClientId(chantier, commercialCase) : null),
       ) ?? null,
     [clientsSnapshot, commercialCase?.clientId, chantier?.clientId],
   );
@@ -595,6 +598,7 @@ export function ChantierWorkspace({
           <ClientTab
             chantier={chantier}
             clientRecord={clientRecord}
+            availableClients={clientsSnapshot?.payload.clients ?? null}
             commercialCase={commercialCase}
             busy={busy}
             canModify={
@@ -772,6 +776,7 @@ export function ChantierWorkspace({
 function ClientTab({
   chantier,
   clientRecord,
+  availableClients,
   commercialCase,
   busy,
   canModify,
@@ -779,13 +784,16 @@ function ClientTab({
 }: {
   chantier: ChantierRecord;
   clientRecord: ClientRecord | null;
+  availableClients: ClientRecord[] | null;
   commercialCase: CommercialCase | null;
   busy: boolean;
   canModify: boolean;
   mutate: (body: MutationBody, message: string) => Promise<boolean>;
 }) {
   const primaryContact =
-    clientRecord?.contacts.find((contact) => contact.id === commercialCase?.primaryContactId) ??
+    (clientRecord?.id === commercialCase?.clientId
+      ? clientRecord?.contacts.find((contact) => contact.id === commercialCase?.primaryContactId)
+      : null) ??
     clientRecord?.contacts.find((contact) => contact.isPrimary) ??
     null;
   const sourceClientName = clientRecord
@@ -802,6 +810,19 @@ function ClientTab({
   const sourceEmail = primaryContact?.email || clientRecord?.email || chantier.contactEmail || "";
 
   const [editing, setEditing] = useState(false);
+  const [relinking, setRelinking] = useState(false);
+  const [newClientId, setNewClientId] = useState("");
+  const linkedId = chantierClientId(chantier, commercialCase);
+  const clientLabelMismatch =
+    clientRecord && hasDifferentClientLabel(chantier.clientName, sourceClientName);
+  const canRelink = canModify && availableClients !== null;
+  const clientOptions = (availableClients ?? [])
+    .filter((client) => !client.isArchived)
+    .map((client) => ({
+      id: client.id,
+      label: [clientDisplayName(client), client.city, client.siret].filter(Boolean).join(" · "),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, "fr-FR"));
   const [reference, setReference] = useState(chantier.reference ?? commercialCase?.name ?? "");
   const [name, setName] = useState(chantier.name);
   const [clientName, setClientName] = useState(sourceClientName);
@@ -885,7 +906,7 @@ function ClientTab({
             <button
               type="button"
               className="secondaryButton chantierEditButton"
-              disabled={busy}
+              disabled={busy || relinking}
               onClick={() => setEditing(true)}
             >
               <Pencil size={14} /> Modifier
@@ -894,6 +915,77 @@ function ClientTab({
         ) : null}
       </div>
 
+      {clientLabelMismatch ? (
+        <p className="chantierHint" role="status">
+          Client à vérifier : le libellé du chantier est « {chantier.clientName} », mais la fiche
+          rattachée est « {sourceClientName} ».
+        </p>
+      ) : null}
+      {!clientLabelMismatch &&
+      chantier.clientId &&
+      commercialCase?.clientId &&
+      chantier.clientId !== commercialCase.clientId ? (
+        <p className="chantierHint" role="status">
+          L’affaire d’origine a un autre client ({commercialCase.clientName}). Capture utilise le
+          client du chantier. L’affaire et ses devis restent inchangés.
+        </p>
+      ) : null}
+      {canRelink && !editing ? (
+        relinking ? (
+          <div>
+            <EntrySearchPicker
+              label="Nouvelle fiche client"
+              value={newClientId}
+              options={clientOptions}
+              placeholder="Nom, ville ou SIRET…"
+              onChange={setNewClientId}
+              disabled={busy}
+            />
+            <p className="chantierHint">
+              Vérifie la fiche avec le devis signé ou le bon de commande. Cette action met à jour le
+              client et le contact du chantier, sans modifier l’affaire, les devis ni les factures.
+            </p>
+            <div className="chantierEditActions">
+              <button
+                type="button"
+                className="secondaryButton"
+                disabled={busy}
+                onClick={() => setRelinking(false)}
+              >
+                Annuler le rattachement
+              </button>
+              <button
+                type="button"
+                className="primaryButton"
+                disabled={busy || !newClientId}
+                onClick={async () => {
+                  if (
+                    await mutate(
+                      { action: "relinkClient", chantierId: chantier.id, clientId: newClientId },
+                      "Fiche client du chantier enregistrée.",
+                    )
+                  )
+                    setRelinking(false);
+                }}
+              >
+                Confirmer le rattachement
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="secondaryButton"
+            disabled={busy}
+            onClick={() => {
+              setNewClientId("");
+              setRelinking(true);
+            }}
+          >
+            Changer la fiche client
+          </button>
+        )
+      ) : null}
       {editing ? (
         <>
           <div className="chantierGrid2">
@@ -907,10 +999,18 @@ function ClientTab({
               <input value={name} onChange={(event) => setName(event.target.value)} />
             </Field>
             <Field label="Client">
-              <input value={clientName} onChange={(event) => setClientName(event.target.value)} />
+              <input
+                value={clientName}
+                readOnly={Boolean(linkedId || chantier.sourceCommercialCaseId)}
+                onChange={(event) => setClientName(event.target.value)}
+              />
             </Field>
             <Field label="Société">
-              <input value={companyName} onChange={(event) => setCompanyName(event.target.value)} />
+              <input
+                value={companyName}
+                readOnly={Boolean(linkedId || chantier.sourceCommercialCaseId)}
+                onChange={(event) => setCompanyName(event.target.value)}
+              />
             </Field>
             <Field label="Lieu chantier">
               <input value={siteLabel} onChange={(event) => setSiteLabel(event.target.value)} />

@@ -182,6 +182,22 @@ describe("import clients Pennylane en lecture seule", () => {
     }
   });
 
+  it("refuse d’écraser une fiche locale sans SIRET au nom sans rapport", () => {
+    const customer = normalizePennylaneCustomer(provider);
+    const local = { ...existing(), companyName: "Un autre établissement", siret: "" };
+    expect(() => mergePennylaneIdentity(local, customer, "Admin")).toThrow(
+      "PENNYLANE_CLIENT_IDENTITY_CONFLICT",
+    );
+    expect(
+      mergePennylaneIdentity({ ...local, companyName: `SAS ${customer.name}` }, customer, "Admin")
+        .id,
+    ).toBe(local.id);
+    // An established provider link continues to refresh by its stable ID.
+    expect(
+      mergePennylaneIdentity({ ...local, pennylaneId: customer.id }, customer, "Admin").companyName,
+    ).toBe(customer.name);
+  });
+
   it("refuse une association avec des identités déjà contradictoires", () => {
     const c = normalizePennylaneCustomer(provider);
     expect(() =>

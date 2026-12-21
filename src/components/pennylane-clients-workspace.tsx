@@ -12,6 +12,8 @@ function explain(code: string): string {
     PENNYLANE_NOT_CONFIGURED: "La clé Pennylane n'est pas encore enregistrée.",
     PENNYLANE_CLIENT_LINK_REQUIRED:
       "Client probablement déjà présent dans PAPOT. Rattache la bonne fiche au lieu de créer un doublon.",
+    PENNYLANE_CLIENT_IDENTITY_CONFLICT:
+      "Les deux fiches n’ont ni le même nom ni une immatriculation commune vérifiée. Le rapprochement est bloqué pour ne pas modifier le client des dossiers existants.",
     PENNYLANE_CLIENT_SIRET_CONFLICT:
       "Le SIRET de cette fiche PAPOT est différent. Corrige d'abord l'identité dans Pennylane ou choisis une autre fiche.",
     PENNYLANE_CLIENT_LINK_CONFLICT: "Cette fiche est déjà liée à un autre identifiant Pennylane.",
