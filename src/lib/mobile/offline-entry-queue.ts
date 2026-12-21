@@ -29,43 +29,72 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function queueOfflineEntry(draft: OfflineEntryDraft): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put(draft);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error("OFFLINE_DB_WRITE_FAILED"));
-  });
-  db.close();
+export const OFFLINE_ENTRY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function isOfflineEntryExpired(createdAt: string, now: number): boolean {
+  const created = Date.parse(createdAt);
+  return Number.isFinite(created) && now - created >= OFFLINE_ENTRY_RETENTION_MS;
 }
 
-export async function listOfflineEntries(ownerUserId: string): Promise<OfflineEntryDraft[]> {
+async function writeQueue<T>(action: (store: IDBObjectStore) => () => T): Promise<T> {
   const db = await openDb();
-  const result = await new Promise<OfflineEntryDraft[]>((resolve, reject) => {
-    const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
-    request.onsuccess = () => resolve((request.result ?? []) as OfflineEntryDraft[]);
-    request.onerror = () => reject(request.error ?? new Error("OFFLINE_DB_READ_FAILED"));
-  });
-  db.close();
-  return result
-    .filter((draft) => draft.ownerUserId === ownerUserId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("OFFLINE_DB_WRITE_FAILED"));
+      const result = action(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(result());
+    });
+  } finally {
+    db.close();
+  }
 }
 
-export async function removeOfflineEntry(id: string, ownerUserId: string): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    const store = tx.objectStore(STORE);
+export function queueOfflineEntry(draft: OfflineEntryDraft): Promise<void> {
+  return writeQueue((store) => {
+    store.put(draft);
+    return () => undefined;
+  });
+}
+
+// Read and purge in the same transaction so an expired draft never enters a sync batch.
+export function readOfflineEntryQueue(
+  ownerUserId: string,
+  now = Date.now(),
+): Promise<{ pending: OfflineEntryDraft[]; expiredCount: number }> {
+  return writeQueue((store) => {
+    const pending: OfflineEntryDraft[] = [];
+    let expiredCount = 0;
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const draft = cursor.value as OfflineEntryDraft;
+      if (draft.ownerUserId === ownerUserId) {
+        if (isOfflineEntryExpired(draft.createdAt, now)) {
+          cursor.delete();
+          expiredCount++;
+        } else {
+          pending.push(draft);
+        }
+      }
+      cursor.continue();
+    };
+    return () => ({
+      pending: pending.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      expiredCount,
+    });
+  });
+}
+
+export function removeOfflineEntry(id: string, ownerUserId: string): Promise<void> {
+  return writeQueue((store) => {
     const current = store.get(id);
     current.onsuccess = () => {
       if (current.result?.ownerUserId === ownerUserId) store.delete(id);
     };
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error("OFFLINE_DB_DELETE_FAILED"));
+    return () => undefined;
   });
-  db.close();
 }
 
 export type MobileEntryCapturePayload = {

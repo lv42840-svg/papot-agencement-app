@@ -185,10 +185,8 @@
 }
 
 .mobileCaptureQueue {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  gap: 8px;
   padding: 10px 12px;
   margin-bottom: 10px;
   color: #5d5370;
@@ -196,6 +194,37 @@
   background: #f2eefb;
   border: 1px solid #ddd4f3;
   border-radius: 10px;
+}
+
+.mobileCaptureQueueHeader,
+.mobileCaptureQueueActions,
+.mobileCaptureQueueList li {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mobileCaptureQueueList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mobileCaptureQueueList li {
+  border-top: 1px solid #ddd4f3;
+  padding-top: 8px;
+}
+
+.mobileCaptureQueueList li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobileCaptureQueue button {
