@@ -21,37 +21,12 @@ import { QuoteRichTextLayer } from "@/components/quote-rich-text-layer";
 import { QuotePdfPreview } from "@/components/quote-pdf-preview";
 import { QuoteSendAction } from "@/components/quote-send-action";
 import { QuoteStructuredLinesRichEditor } from "@/components/quote-structured-lines-rich-editor";
-import { calculateQuoteAdjustedPricing } from "@/lib/quotes/adjustments";
 import {
   quoteContractSelectionLabel,
   type QuoteContractSelectionState,
 } from "@/lib/quotes/retention";
 import type { QuoteEmailSettings } from "@/lib/quote-email-settings/domain";
 import type { NativeQuoteRecord, NativeQuotesPayload } from "@/lib/quotes/store";
-
-function quoteWithAdjustedDisplayPrices(quote: NativeQuoteRecord): NativeQuoteRecord {
-  const pricing = calculateQuoteAdjustedPricing(quote.model.items, quote.pricingConfig);
-  const adjustedByLineId = new Map(pricing.lines.map((line) => [line.lineId, line]));
-
-  return {
-    ...quote,
-    model: {
-      ...quote.model,
-      items: quote.model.items.map((item) => {
-        if (item.kind !== "LINE") return item;
-        const adjusted = adjustedByLineId.get(item.id);
-        if (!adjusted || item.quantity <= 0) return item;
-        return {
-          ...item,
-          // Vue uniquement : conserve le total de ligne exact, y compris les centimes
-          // distribués par le moteur. Les composants et prix de base restent inchangés
-          // et sont réutilisés dès qu'on ouvre l'édition de l'ouvrage.
-          unitPriceCents: adjusted.saleCents / item.quantity,
-        };
-      }),
-    },
-  };
-}
 
 export function QuoteDirectEditor({
   initialPayload,
@@ -96,12 +71,7 @@ export function QuoteDirectEditor({
     () => payload.quotes.find((candidate) => candidate.id === quoteId) ?? null,
     [payload.quotes, quoteId],
   );
-  const displayQuote = useMemo(
-    () => (quote ? quoteWithAdjustedDisplayPrices(quote) : null),
-    [quote],
-  );
-
-  if (!quote || !displayQuote) return null;
+  if (!quote) return null;
 
   async function prepareInvoice() {
     if (!quote || preparing || !canWrite) return;
@@ -254,7 +224,7 @@ export function QuoteDirectEditor({
         <QuoteInternalNotesEditor quote={quote} canWrite={canEdit} onSaved={setPayload} />
 
         <QuoteStructuredLinesRichEditor
-          quote={displayQuote}
+          quote={quote}
           canWrite={canEdit}
           onSaved={setPayload}
           headerActions={
@@ -270,7 +240,7 @@ export function QuoteDirectEditor({
           }
         />
 
-        <QuoteRichTextLayer quote={displayQuote} />
+        <QuoteRichTextLayer quote={quote} />
 
         <QuotePricingAdjustmentsEditor quote={quote} canWrite={canEdit} onSaved={setPayload} />
 
