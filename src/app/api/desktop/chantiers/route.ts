@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/permissions";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { createClientsRepository } from "@/lib/clients/create-repository";
+import type { ClientRecord } from "@/lib/clients/domain";
 import type { ChantiersPayload } from "@/lib/chantiers/domain";
 import {
   chantierQuoteLineDisplay,
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
         requireModuleRequestContext("commercial", "READ"),
       ]);
     }
-    let selectedClient;
+    let selectedClient: ClientRecord | undefined;
     if (input.action === "relinkClient") {
       await requireModuleRequestContext("clients", "READ");
       const { clients } = await (await createClientsRepository()).load();
