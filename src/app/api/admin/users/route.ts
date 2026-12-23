@@ -32,6 +32,7 @@ const mutationSchema = z.discriminatedUnion("action", [
       .regex(/^[A-Za-z0-9._-]+$/),
     displayName: z.string().trim().min(1).max(160),
     email: z.string().trim().email().max(240),
+    technicalAdmin: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("updateProfile"),

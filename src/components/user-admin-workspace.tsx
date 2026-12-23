@@ -19,6 +19,7 @@ type ManagedUser = {
   email: string;
   isActive: boolean;
   canManagePermissions: boolean;
+  isTechnicalAccount: boolean;
   mustChangePassword: boolean;
   modulePermissions: Record<string, AccessLevel>;
   specialPermissions: string[];
@@ -102,8 +103,17 @@ export function UserAdminWorkspace() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
+    const technicalAdmin = data.get("technicalAdmin") === "on";
+    if (
+      technicalAdmin &&
+      !window.confirm(
+        "Créer un compte technique avec tous les droits administrateur ? Il ne sera pas un membre du personnel.",
+      )
+    )
+      return;
     const result = await mutate({
       action: "create",
+      technicalAdmin,
       username: data.get("username"),
       displayName: data.get("displayName"),
       email: data.get("email"),
@@ -204,6 +214,14 @@ export function UserAdminWorkspace() {
             Adresse e-mail
             <input name="email" type="email" required maxLength={240} />
           </label>
+          {snapshot.users.some(
+            (user) => user.id === snapshot.actorUserId && !user.isTechnicalAccount,
+          ) ? (
+            <label className="adminTechnicalChoice">
+              <input name="technicalAdmin" type="checkbox" />
+              <span>Compte technique administrateur (hors personnel et affectations)</span>
+            </label>
+          ) : null}
           <button className="primaryButton" type="submit" disabled={busy}>
             Créer l’utilisateur
           </button>
@@ -283,6 +301,18 @@ export function UserAdminWorkspace() {
           border-radius: 10px;
           padding: 8px 10px;
           background: #fff;
+        }
+        .adminCreateGrid .adminTechnicalChoice {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          grid-column: 1 / -1;
+        }
+        .adminTechnicalChoice input[type="checkbox"] {
+          min-height: 0;
+          width: 18px;
+          height: 18px;
+          flex-shrink: 0;
         }
         .adminUserList {
           display: grid;
@@ -468,6 +498,9 @@ function UserAdminCard({
             {user.isActive ? "Actif" : "Désactivé"}
           </span>
           {user.canManagePermissions && <span className="adminBadge">Administrateur</span>}
+          {user.isTechnicalAccount && (
+            <span className="adminBadge">Compte technique · hors personnel</span>
+          )}
           {user.mustChangePassword && (
             <span className="adminBadge isWarning">Changement de mot de passe requis</span>
           )}

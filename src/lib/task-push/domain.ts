@@ -1,3 +1,4 @@
+import { isTechnicalAccount } from "@/lib/auth/account-kind";
 import { z } from "zod";
 import { normalizePersonName, type EntryRecord } from "@/lib/entries/domain";
 
@@ -57,6 +58,7 @@ export function newTaskAssignments(
 }
 
 type TaskPushUser = {
+  specialPermissions?: readonly string[];
   id: string;
   displayName: string;
   isActive: boolean;
@@ -69,7 +71,11 @@ export function taskPushRecipient(key: string, users: readonly TaskPushUser[], a
     (user) => user.isActive && normalizePersonName(user.displayName) === key,
   );
   const user = matches.length === 1 ? matches[0] : undefined;
-  return user && user.id !== actorId && !user.mustChangePassword && user.modulePermissions.capture
+  return user &&
+    !isTechnicalAccount(user) &&
+    user.id !== actorId &&
+    !user.mustChangePassword &&
+    user.modulePermissions.capture
     ? user.id
     : null;
 }

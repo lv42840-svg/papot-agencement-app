@@ -4,8 +4,14 @@ import {
   type PlanningPersonCapacity,
 } from "./capacity";
 import { parsePlanningPayload, type PlanningPayload, type PlanningStaff } from "./domain";
+import { isTechnicalAccount } from "@/lib/auth/account-kind";
 
-export type PlanningAccount = { id: string; displayName: string; isActive: boolean };
+export type PlanningAccount = {
+  id: string;
+  displayName: string;
+  isActive: boolean;
+  specialPermissions?: readonly string[];
+};
 
 export type PlanningVisiblePerson = PlanningPersonCapacity & {
   displayName: string;
@@ -26,7 +32,9 @@ export function effectivePlanningPeople(
   const linked = new Set(payload.staff.map((person) => person.linkedUserId).filter(Boolean));
   const hidden = new Set(payload.hiddenPersonIds);
   const legacy: PlanningVisiblePerson[] = accounts
-    .filter((account) => account.isActive && !linked.has(account.id))
+    .filter(
+      (account) => account.isActive && !isTechnicalAccount(account) && !linked.has(account.id),
+    )
     .map((account) => ({
       ...(saved.get(account.id) ?? {
         userId: account.id,

@@ -29,6 +29,20 @@ function addStaff() {
 }
 
 describe("planning independent personnel", () => {
+  it("does not count technical accounts as personnel", () => {
+    const technical = {
+      id: "33333333-3333-4333-8333-333333333333",
+      displayName: "Dot Lucien",
+      isActive: true,
+      specialPermissions: ["account.technical"],
+    };
+    expect(
+      effectivePlanningPeople(createInitialPlanningPayload(), [...accounts, technical]).map(
+        (person) => person.userId,
+      ),
+    ).toEqual(accounts.map((account) => account.id));
+  });
+
   it("keeps legacy users and creates independent named personnel without a login", () => {
     const base = parsePlanningPayload({ ...createInitialPlanningPayload(), staff: undefined });
     expect(base.staff).toEqual([]);
