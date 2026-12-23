@@ -27,7 +27,7 @@ function publicSnapshot(payload: EntriesPayload, actor: EntriesActor, focusEntry
     payload,
     actor: { userId: actor.userId, displayName: actor.displayName },
     capabilities: entriesCapabilities(actor),
-    suggestedAssignees: listSuggestedAssignees(payload, actor),
+    suggestedAssignees: listSuggestedAssignees(actor),
     focusEntryId,
     serverNow: new Date().toISOString(),
   };

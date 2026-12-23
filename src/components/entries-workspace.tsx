@@ -73,6 +73,7 @@ const errorMessages: Record<string, string> = {
   ENTRY_ADMIN_COMPLETE_FORBIDDEN:
     "Seul un administrateur peut classer une action affectée à une autre personne.",
   ENTRY_NOT_ASSIGNED: "Cette action n’est plus ouverte.",
+  ENTRY_ASSIGNEE_UNKNOWN: "Choisis une personne qui a accès aux Entrées dans Papot.",
   ENTRY_NOT_ASSIGNED_TO_ACTOR: "Cette action est affectée à une autre personne.",
   ENTRY_NOT_DUE_FOR_SNOOZE: "Voir plus tard devient disponible après la remontée de l'entrée.",
   SNOOZE_DATE_IN_PAST: "La date Voir plus tard ne peut pas être dans le passé.",
@@ -522,42 +523,22 @@ function EntryAssigneeField({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
-  const [custom, setCustom] = useState(false);
-  const usesCustom = custom || (value !== "" && !names.includes(value));
   return (
-    <div className="entriesAssigneeField">
-      <label className="entriesField">
-        <span>{label}</span>
-        <select
-          value={usesCustom ? "custom" : value ? `user:${value}` : ""}
-          disabled={disabled}
-          onChange={(event) => {
-            const selected = event.target.value;
-            setCustom(selected === "custom");
-            onChange(selected.startsWith("user:") ? selected.slice(5) : "");
-          }}
-        >
-          <option value="">Choisir un utilisateur…</option>
-          {names.map((name) => (
-            <option key={name} value={`user:${name}`}>
-              {name}
-            </option>
-          ))}
-          <option value="custom">Autre nom…</option>
-        </select>
-      </label>
-      {usesCustom ? (
-        <label className="entriesField">
-          <span>Nom du responsable</span>
-          <input
-            value={value}
-            maxLength={120}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.value)}
-          />
-        </label>
-      ) : null}
-    </div>
+    <label className="entriesField entriesAssigneeField">
+      <span>{label}</span>
+      <select
+        value={names.includes(value) ? value : ""}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Choisir un utilisateur…</option>
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -2198,8 +2179,7 @@ function EntriesStyles() {
         gap: 7px;
         min-width: 0;
       }
-      .entriesAssigneeField select,
-      .entriesAssigneeField input {
+      .entriesAssigneeField select {
         width: 100%;
         min-width: 0;
         min-height: 44px;

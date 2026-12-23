@@ -45,7 +45,7 @@ function snapshot(payload: EntriesPayload, actor: EntriesActor, focusEntryId?: s
     payload,
     actor: { userId: actor.userId, displayName: actor.displayName },
     capabilities: entriesCapabilities(actor),
-    suggestedAssignees: listSuggestedAssignees(payload, actor),
+    suggestedAssignees: listSuggestedAssignees(actor),
     focusEntryId,
     serverNow: new Date().toISOString(),
   };

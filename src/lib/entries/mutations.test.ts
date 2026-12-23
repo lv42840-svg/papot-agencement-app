@@ -201,3 +201,81 @@ describe("classement administrateur", () => {
     expect(assigned.payload.entries[0].status).toBe("ASSIGNED");
   });
 });
+
+it("refuse les noms libres à l’affectation ou la réaffectation", () => {
+  const created = applyEntriesMutation(
+    createInitialEntriesPayload(),
+    {
+      action: "create",
+      rawText: "Vérifier",
+      priority: "NORMAL",
+      tagIds: [],
+    },
+    actor,
+  );
+  const entryId = created.payload.entries[0].id;
+  const assignment = {
+    action: "qualifyAssign" as const,
+    entryId,
+    description: "Vérifier",
+    nextAction: "Contrôler",
+    assigneeName: "personne inconnue",
+    dueDate: "2026-12-29",
+    tagIds: [],
+  };
+  expect(() => applyEntriesMutation(created.payload, assignment, actor)).toThrow(
+    "ENTRY_ASSIGNEE_UNKNOWN",
+  );
+  expect(() =>
+    applyEntriesMutation(
+      created.payload,
+      {
+        action: "qualifyActions",
+        entryId,
+        description: "Vérifier",
+        tagIds: [],
+        actions: [{ text: "Contrôler", assigneeName: "Inconnu", dueDate: "2026-12-29" }],
+      },
+      actor,
+    ),
+  ).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
+  const assigned = applyEntriesMutation(
+    created.payload,
+    { ...assignment, assigneeName: "lucien" },
+    actor,
+  );
+  expect(assigned.payload.entries[0].assigneeName).toBe("Lucien");
+  expect(() =>
+    applyEntriesMutation(
+      assigned.payload,
+      {
+        action: "reassign",
+        entryId,
+        assigneeName: "Inconnu",
+        reason: "Reprise",
+      },
+      actor,
+    ),
+  ).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
+  expect(() =>
+    applyEntriesMutation(
+      assigned.payload,
+      {
+        action: "assignedActions",
+        entryId,
+        actions: [{ text: "Contrôler", assigneeName: "Inconnu", dueDate: "2026-12-29" }],
+      },
+      actor,
+    ),
+  ).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
+  expect(() =>
+    applyEntriesMutation(
+      created.payload,
+      { ...assignment, assigneeName: "Nadia" },
+      {
+        ...actor,
+        assignmentCandidates: ["Nadia", "Nádia"],
+      },
+    ),
+  ).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
+});

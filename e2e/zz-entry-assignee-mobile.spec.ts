@@ -20,6 +20,28 @@ test("choix du responsable et réaffectation sur Entrées au format iPhone", asy
   });
   expect([200, 409]).toContain(bootstrap.status());
   expect((await page.request.post("/api/auth/login", { data: account })).ok()).toBe(true);
+  const member = await page.request.post("/api/admin/users", {
+    data: {
+      action: "create",
+      username: "audit-entry-mobile",
+      displayName: "Responsable de test",
+      email: "audit-entry-mobile@example.test",
+    },
+  });
+  expect(member.ok()).toBe(true);
+  const { users } = await member.json();
+  const userId = users.find(
+    (user: { username: string }) => user.username === "audit-entry-mobile",
+  ).id;
+  const grant = await page.request.post("/api/admin/users", {
+    data: {
+      action: "replacePermissions",
+      userId,
+      modules: [{ moduleKey: "capture", accessLevel: "WRITE" }],
+      specialPermissions: [],
+    },
+  });
+  expect(grant.ok()).toBe(true);
   const title = "Tester le choix du responsable";
   const api = "/api/desktop/entries";
   const created = await page.request.post(api, {
@@ -32,7 +54,7 @@ test("choix du responsable et réaffectation sur Entrées au format iPhone", asy
   await expect(select).toBeVisible();
   expect(await select.evaluate((element) => element.tagName)).toBe("SELECT");
   await select.selectOption({ label: "Audit Admin" });
-  await expect(select).toHaveValue("user:Audit Admin");
+  await expect(select).toHaveValue("Audit Admin");
 
   const assignment = await page.request.post(api, {
     data: {
@@ -50,10 +72,13 @@ test("choix du responsable et réaffectation sur Entrées au format iPhone", asy
   const reassign = page.getByRole("combobox", { name: "Nouveau responsable", exact: true });
   await expect(reassign).toBeVisible();
   expect(await reassign.evaluate((element) => element.tagName)).toBe("SELECT");
-  await reassign.selectOption({ label: "Autre nom…" });
-  await page
-    .getByRole("textbox", { name: "Nom du responsable", exact: true })
-    .fill("Responsable de test");
+  await expect(reassign.getByRole("option", { name: "Autre nom…" })).toHaveCount(0);
+  await reassign.selectOption({ label: "Responsable de test" });
+  const invalid = await page.request.post(api, {
+    data: { action: "reassign", entryId, assigneeName: "Mots au hasard", reason: "Test" },
+  });
+  expect(invalid.status()).toBe(400);
+  expect(await invalid.json()).toMatchObject({ error: "ENTRY_ASSIGNEE_UNKNOWN" });
   await page
     .getByRole("textbox", { name: "Motif obligatoire", exact: true })
     .last()
