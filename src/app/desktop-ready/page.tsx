@@ -48,9 +48,9 @@ export default async function DesktopReadyPage() {
       </section>
 
       <section className="dashboardGrid">
-        <DashboardWeeklyPlanning initialWeek={currentWeek} />
-
         <DashboardTasksPanel />
+
+        <DashboardWeeklyPlanning initialWeek={currentWeek} />
 
         <article className="dashboardPanel dashboardQuickPanel">
           <div className="dashboardPanelHeader">
