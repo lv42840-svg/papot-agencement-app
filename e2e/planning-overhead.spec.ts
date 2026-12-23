@@ -31,8 +31,11 @@ test("Grand planning : une ligne Frais généraux / SAV réservant la capacité"
   const label = (await cell.getAttribute("aria-label"))!;
   const week = label.slice(-8);
   const year = week.slice(0, 4);
+  // Retry one transport reset on read-only snapshots, never mutations.
   const snapshot = async () => {
-    const response = await page.request.get(`/api/desktop/planning?year=${year}`);
+    const response = await page.request.get(`/api/desktop/planning?year=${year}`, {
+      maxRetries: 1,
+    });
     expect(response.ok()).toBe(true);
     return response.json();
   };
@@ -82,8 +85,9 @@ test("Frais généraux / SAV : stockage, capacité et contrôle des semaines", a
   const denied = await mutation(week, 12.5);
   expect(denied.status()).toBe(401);
   expect((await request.post("/api/auth/login", { data: account })).ok()).toBe(true);
+  // Retry one transport reset on read-only snapshots, never mutations.
   const snapshot = async () => {
-    const response = await request.get(`/api/desktop/planning?year=${year}`);
+    const response = await request.get(`/api/desktop/planning?year=${year}`, { maxRetries: 1 });
     expect(response.ok()).toBe(true);
     return response.json();
   };
