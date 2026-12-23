@@ -98,9 +98,11 @@ export async function deliverTaskPush(assignments: readonly TaskAssignment[], ac
     isActive: boolean;
     mustChangePassword: boolean;
     modulePermissions: Record<string, unknown>;
+    specialPermissions: string[];
   }>(`
     SELECT id, display_name AS "displayName", is_active AS "isActive",
-      must_change_password AS "mustChangePassword", module_permissions AS "modulePermissions"
+      must_change_password AS "mustChangePassword", module_permissions AS "modulePermissions",
+      special_permissions AS "specialPermissions"
     FROM papot_auth_users
     WHERE is_active
   `);

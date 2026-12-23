@@ -38,6 +38,13 @@ describe("notifications de tâche", () => {
       modulePermissions: { capture: "READ" },
     };
     expect(taskPushRecipient("elodie", [user], "actor")).toBe("staff");
+    expect(
+      taskPushRecipient(
+        "elodie",
+        [{ ...user, specialPermissions: ["account.technical"] }],
+        "actor",
+      ),
+    ).toBe(null);
     expect(taskPushRecipient("elodie", [user], "staff")).toBe(null);
     expect(taskPushRecipient("elodie", [user, { ...user, id: "someone-else" }], "actor")).toBe(
       null,

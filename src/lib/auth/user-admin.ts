@@ -1,6 +1,12 @@
 import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
+import {
+  isTechnicalAccount,
+  operationalSpecialPermissions,
+  TECHNICAL_ACCOUNT_MARKER,
+} from "@/lib/auth/account-kind";
+import { MODULE_PERMISSIONS, SPECIAL_PERMISSIONS } from "@/lib/auth/permission-catalog";
 import { hashPassword } from "@/lib/auth/password";
 import { createPasswordSetupToken, newPasswordSetupToken } from "@/lib/auth/password-setup";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth/session";
@@ -22,6 +28,7 @@ export type AdminUserSnapshot = {
   email: string;
   isActive: boolean;
   canManagePermissions: boolean;
+  isTechnicalAccount: boolean;
   mustChangePassword: boolean;
   modulePermissions: Record<string, AccessLevel>;
   specialPermissions: string[];
@@ -93,9 +100,10 @@ export async function listAdminUsers(): Promise<AdminUserSnapshot[]> {
       email: user.email,
       isActive: user.isActive,
       canManagePermissions: user.canManagePermissions,
+      isTechnicalAccount: isTechnicalAccount(user),
       mustChangePassword: user.mustChangePassword,
       modulePermissions: { ...user.modulePermissions },
-      specialPermissions: [...user.specialPermissions].sort(),
+      specialPermissions: operationalSpecialPermissions(user.specialPermissions).sort(),
       sessions: payload.sessions
         .filter((session) => session.userId === user.id)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
@@ -113,6 +121,7 @@ export async function createManagedUser(input: {
   username: string;
   displayName: string;
   email: string;
+  technicalAdmin?: boolean;
 }) {
   const id = randomUUID();
   const username = normalizeUsername(input.username);
@@ -121,6 +130,13 @@ export async function createManagedUser(input: {
   const actor = await requirePermissionAdministrator();
 
   await mutateAuthPayload(actor.id, (payload) => {
+    const technicalAdmin = input.technicalAdmin === true;
+    const creator = payload.users.find(
+      (candidate) =>
+        candidate.id === actor.id && candidate.isActive && candidate.canManagePermissions,
+    );
+    if (!creator || (technicalAdmin && isTechnicalAccount(creator)))
+      throw new Error("ADMIN_FORBIDDEN");
     assertUsernameAvailable(payload.users, username);
     assertEmailAvailable(payload.users, email);
     payload.users.push({
@@ -130,11 +146,15 @@ export async function createManagedUser(input: {
       email,
       passwordHash: placeholderPasswordHash,
       isActive: true,
-      canManagePermissions: false,
+      canManagePermissions: technicalAdmin,
       mustChangePassword: true,
       accentKey: "lavender",
-      modulePermissions: {},
-      specialPermissions: [],
+      modulePermissions: technicalAdmin
+        ? Object.fromEntries(MODULE_PERMISSIONS.map((module) => [module.key, "WRITE" as const]))
+        : {},
+      specialPermissions: technicalAdmin
+        ? [...SPECIAL_PERMISSIONS.map((permission) => permission.key), TECHNICAL_ACCOUNT_MARKER]
+        : [],
     });
   });
 
@@ -201,7 +221,11 @@ export async function replaceManagedUserPermissions(input: {
     user.modulePermissions = Object.fromEntries(
       input.modules.map((permission) => [permission.moduleKey, permission.accessLevel]),
     );
-    user.specialPermissions = [...new Set(input.specialPermissions)];
+    // Keep the reserved marker immutable, even when rights are replaced.
+    user.specialPermissions = [
+      ...new Set(operationalSpecialPermissions(input.specialPermissions)),
+      ...(isTechnicalAccount(user) ? [TECHNICAL_ACCOUNT_MARKER] : []),
+    ];
   });
 }
 

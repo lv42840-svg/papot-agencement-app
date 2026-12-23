@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 import { hasEffectiveSpecialPermission, requireSpecialPermission } from "@/lib/auth/permissions";
 import { readAuthPayload } from "@/lib/auth/store";
+import { isTechnicalAccount } from "@/lib/auth/account-kind";
 import { createChantiersRepository } from "@/lib/chantiers/create-repository";
 import { createCommercialRepository } from "@/lib/commercial/create-repository";
 import { createQuotesRepository } from "@/lib/quotes/create-repository";
@@ -172,7 +173,7 @@ async function snapshot(
     availableAccounts:
       canWrite && canManageSchedules
         ? auth.users
-            .filter((candidate) => candidate.isActive)
+            .filter((candidate) => candidate.isActive && !isTechnicalAccount(candidate))
             .map((candidate) => ({ id: candidate.id, displayName: candidate.displayName }))
         : [],
     capabilities: {
@@ -288,7 +289,9 @@ export async function POST(request: Request) {
           .map((chantier) => chantier.id),
       );
       const activeUserIds = new Set(
-        auth.users.filter((candidate) => candidate.isActive).map((candidate) => candidate.id),
+        auth.users
+          .filter((candidate) => candidate.isActive && !isTechnicalAccount(candidate))
+          .map((candidate) => candidate.id),
       );
       await planningRepository.mutate((payload) => {
         const key = `${input.week}:${input.userId}:${input.chantierId}`;
@@ -377,7 +380,9 @@ export async function POST(request: Request) {
         input.action === "deleteStaff"
       ) {
         const activeAccounts = new Set(
-          auth.users.filter((candidate) => candidate.isActive).map((candidate) => candidate.id),
+          auth.users
+            .filter((candidate) => candidate.isActive && !isTechnicalAccount(candidate))
+            .map((candidate) => candidate.id),
         );
         await planningRepository.mutate((payload) =>
           applyPlanningStaffMutation(payload, input, activeAccounts),
