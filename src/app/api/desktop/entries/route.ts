@@ -1,5 +1,6 @@
 import { resolveEntryLink } from "@/lib/entries/resolve-entry-link";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { deliverTaskPush, taskPushConfiguration } from "@/lib/task-push/server";
 import { ZodError } from "zod";
 import { requireModuleRequestContext } from "@/lib/auth/module-request-context";
 import { buildEntriesActor } from "@/lib/entries/actor";
@@ -76,6 +77,17 @@ export async function POST(request: Request) {
         : input,
       actor,
     );
+
+    const assignments = mutation.newAssignments;
+    if (assignments?.length && taskPushConfiguration()) {
+      after(async () => {
+        try {
+          await deliverTaskPush(assignments, actor.userId);
+        } catch {
+          console.warn("[PAPOT][Task push] Delivery failed");
+        }
+      });
+    }
 
     console.info("[PAPOT][Entries] POST saved", { ms: Date.now() - startedAt });
     return noStoreJson(publicSnapshot(mutation.payload, actor, mutation.focusEntryId));

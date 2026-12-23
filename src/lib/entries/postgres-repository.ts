@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Pool, PoolClient } from "pg";
+import { newTaskAssignments } from "@/lib/task-push/domain";
 
 import { getServerDbPool } from "../server-db/pool";
 import { withServerDbTransaction } from "../server-db/transaction";
@@ -31,6 +32,7 @@ async function loadState(queryable: Queryable): Promise<EntriesStateRow> {
 export function createPostgresEntriesRepository(pool: Pool = getServerDbPool()): EntriesRepository {
   async function persist(
     transform: (payload: EntriesPayload) => EntriesMutationResult,
+    trackAssignments = false,
   ): Promise<EntriesMutationResult> {
     return withServerDbTransaction(async (client) => {
       const locked = await client.query<EntriesStateRow>(
@@ -44,7 +46,8 @@ export function createPostgresEntriesRepository(pool: Pool = getServerDbPool()):
       const row = locked.rows[0];
       if (!row) throw new Error("ENTRIES_STORAGE_NOT_INITIALIZED");
 
-      const mutation = transform(parseEntriesPayload(row.payload));
+      const previous = parseEntriesPayload(row.payload);
+      const mutation = transform(previous);
       const saved = await client.query<{ payload: unknown }>(
         `
           UPDATE papot_entries_state
@@ -58,8 +61,12 @@ export function createPostgresEntriesRepository(pool: Pool = getServerDbPool()):
       );
       if (saved.rowCount === 0) throw new Error("ENTRIES_VERSION_CONFLICT");
 
+      const payload = parseEntriesPayload(saved.rows[0]?.payload);
       return {
-        payload: parseEntriesPayload(saved.rows[0]?.payload),
+        payload,
+        newAssignments: trackAssignments
+          ? newTaskAssignments(previous.entries, payload.entries)
+          : undefined,
         focusEntryId: mutation.focusEntryId,
       };
     }, pool);
@@ -71,7 +78,16 @@ export function createPostgresEntriesRepository(pool: Pool = getServerDbPool()):
       return parseEntriesPayload(row.payload);
     },
     async mutate(input, actor) {
-      return persist((payload) => applyEntriesMutation(payload, input, actor));
+      return persist(
+        (payload) => applyEntriesMutation(payload, input, actor),
+        [
+          "qualifyAssign",
+          "qualifyActions",
+          "assignedActions",
+          "reassign",
+          "adminReassignOrphan",
+        ].includes(input.action),
+      );
     },
     async registerAttachments(entryId, attachments, actor) {
       return persist((payload) => registerEntryAttachments(payload, entryId, attachments, actor));

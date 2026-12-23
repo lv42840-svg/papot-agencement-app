@@ -69,14 +69,17 @@ test("les réglages sont modifiables sans accès aux utilisateurs ou aux dossier
     });
     expect(response.status()).toBe(200);
   };
+  // Retry one transport reset on read-only GETs, never HTTP errors or mutations.
   await grant("READ");
   await login(username);
   await page.goto("/settings/company");
   await expect(page).toHaveURL(/\/desktop-ready$/);
-  expect((await page.request.get("/api/admin/company-profile")).status()).toBe(403);
+  expect((await page.request.get("/api/admin/company-profile", { maxRetries: 1 })).status()).toBe(
+    403,
+  );
 
   await login("audit-admin");
-  const pennyStatus = (await page.request.get("/api/admin/pennylane")).status();
+  const pennyStatus = (await page.request.get("/api/admin/pennylane", { maxRetries: 1 })).status();
   expect([200, 502]).toContain(pennyStatus);
   await grant("WRITE");
   await login(username);
@@ -95,14 +98,16 @@ test("les réglages sont modifiables sans accès aux utilisateurs ou aux dossier
   ]) {
     expect((await page.goto("/settings/" + section))?.status()).toBe(200);
     await expect(page).toHaveURL(new RegExp("/settings/" + section + "$"));
-    expect((await page.request.get("/api/admin/" + api)).status()).toBe(
+    expect((await page.request.get("/api/admin/" + api, { maxRetries: 1 })).status()).toBe(
       api === "pennylane" ? pennyStatus : 200,
     );
   }
   await page.getByLabel("Taux horaire (€/h)").fill("52,50");
   await page.getByRole("button", { name: "Enregistrer le taux" }).click();
   await expect(page.getByText("Taux enregistré.", { exact: false })).toBeVisible();
-  expect(await (await page.request.get("/api/admin/intercompany-rate")).json()).toEqual({
+  expect(
+    await (await page.request.get("/api/admin/intercompany-rate", { maxRetries: 1 })).json(),
+  ).toEqual({
     hourlyRateCents: 5250,
   });
 
@@ -112,7 +117,7 @@ test("les réglages sont modifiables sans accès aux utilisateurs ou aux dossier
     "/api/desktop/billing",
     "/api/desktop/intercompany",
   ]) {
-    const result = await page.request.get(route);
+    const result = await page.request.get(route, { maxRetries: 1 });
     expect(result.status()).toBe(403);
   }
   expect(
@@ -134,7 +139,10 @@ test("les réglages sont modifiables sans accès aux utilisateurs ou aux dossier
   await expect(page).toHaveURL(/\/desktop-ready$/);
 
   await login("audit-admin");
+  // Retry one transport reset on read-only GETs, never HTTP errors or mutations.
   await grant("READ");
   await login(username);
-  expect((await page.request.get("/api/admin/intercompany-rate")).status()).toBe(403);
+  expect((await page.request.get("/api/admin/intercompany-rate", { maxRetries: 1 })).status()).toBe(
+    403,
+  );
 });
