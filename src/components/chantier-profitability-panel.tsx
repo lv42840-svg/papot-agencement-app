@@ -163,7 +163,7 @@ export function ChantierProfitabilityPanel({
             result.actualLaborCostCents === null
               ? "Coût employeur manquant pour un mois clos ou son mois précédent, ou accès Paie requis"
               : actualLaborCostProvisional
-                ? "Mois en cours valorisé au taux du mois précédent"
+                ? "Le coût de certaines heures du mois en cours reste provisoire"
                 : "Heures saisies valorisées au coût employeur"
           }
         />
@@ -181,8 +181,8 @@ export function ChantierProfitabilityPanel({
       </div>
       <p className="chantierProfitabilityNote">
         Les BC engagés restent visibles dans les achats ci-dessous, sans être assimilés à des
-        factures. Le coût horaire du mois en cours est une estimation jusqu’à saisie de la paie
-        réelle.
+        factures. Sans paie saisie pour le mois en cours, le taux du mois précédent sert
+        d’estimation.
       </p>
 
       <h3 className="chantierProfitabilityCardsLabel">Consommation du budget à date</h3>

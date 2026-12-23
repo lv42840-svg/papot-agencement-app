@@ -34,11 +34,7 @@ function failure(error: unknown) {
     {
       status:
         desktopRequestErrorStatus(code) ??
-        (code.includes("NOT_FOUND")
-          ? 404
-          : code.includes("NOT_CLOSED") || code.includes("CONFLICT")
-            ? 409
-            : 400),
+        (code.includes("NOT_FOUND") ? 404 : code.includes("CONFLICT") ? 409 : 400),
     },
   );
 }

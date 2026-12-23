@@ -91,8 +91,7 @@ export function DashboardSoldMarginStat() {
                 </div>
                 {snapshot.indirect.monthly.provisional || snapshot.indirect.yearly.provisional ? (
                   <small className="dashboardSoldWarning">
-                    Estimation provisoire : les heures du mois en cours utilisent le coût horaire
-                    employeur du mois précédent.
+                    Certaines heures du mois en cours sont encore valorisées provisoirement.
                   </small>
                 ) : null}
                 <small className="dashboardSoldWarning">

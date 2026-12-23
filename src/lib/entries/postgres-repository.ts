@@ -80,7 +80,13 @@ export function createPostgresEntriesRepository(pool: Pool = getServerDbPool()):
     async mutate(input, actor) {
       return persist(
         (payload) => applyEntriesMutation(payload, input, actor),
-        ["qualifyAssign", "qualifyActions", "assignedActions", "reassign"].includes(input.action),
+        [
+          "qualifyAssign",
+          "qualifyActions",
+          "assignedActions",
+          "reassign",
+          "adminReassignOrphan",
+        ].includes(input.action),
       );
     },
     async registerAttachments(entryId, attachments, actor) {

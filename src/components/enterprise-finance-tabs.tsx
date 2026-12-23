@@ -229,7 +229,7 @@ function MonthlyCompanyPosition() {
               mois. Ces montants ne s’ajoutent pas une seconde fois au résultat facturé.
             </p>
             {current.consumption?.provisional ? (
-              <p>Coût horaire du mois en cours : valeur provisoire du mois précédent.</p>
+              <p>Certaines heures du mois en cours sont encore valorisées provisoirement.</p>
             ) : null}
             {current.consumption?.estimatedMonthSplit ? (
               <p>

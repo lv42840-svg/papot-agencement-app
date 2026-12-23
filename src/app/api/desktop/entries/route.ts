@@ -10,6 +10,7 @@ import type { EntriesPayload } from "@/lib/entries/domain";
 import {
   entriesCapabilities,
   entriesMutationSchema,
+  listRecoverableEntryIds,
   listSuggestedAssignees,
   type EntriesActor,
 } from "@/lib/entries/mutations";
@@ -28,7 +29,8 @@ function publicSnapshot(payload: EntriesPayload, actor: EntriesActor, focusEntry
     payload,
     actor: { userId: actor.userId, displayName: actor.displayName },
     capabilities: entriesCapabilities(actor),
-    suggestedAssignees: listSuggestedAssignees(payload, actor),
+    suggestedAssignees: listSuggestedAssignees(actor),
+    recoverableEntryIds: listRecoverableEntryIds(payload, actor),
     focusEntryId,
     serverNow: new Date().toISOString(),
   };

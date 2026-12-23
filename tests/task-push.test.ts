@@ -23,6 +23,9 @@ describe("notifications de tâche", () => {
       { entryId: id, assigneeKey: "loan" },
     ]);
     expect(newTaskAssignments([previous], [{ ...previous, status: "DONE" }])).toEqual([]);
+    expect(newTaskAssignments([{ ...previous, assigneeName: "Ancien nom" }], [previous])).toEqual([
+      { entryId: id, assigneeKey: "elodie" },
+    ]);
     expect(newTaskAssignments([], [previous])).toEqual([{ entryId: id, assigneeKey: "elodie" }]);
   });
 
