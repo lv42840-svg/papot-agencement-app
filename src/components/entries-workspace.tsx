@@ -37,7 +37,7 @@ import {
 type EntriesApiSnapshot = {
   payload: EntriesPayload;
   actor: { userId: string; displayName: string };
-  capabilities: { canQualify: boolean; canManageTags: boolean };
+  capabilities: { canQualify: boolean; canManageTags: boolean; canCompleteOthers: boolean };
   suggestedAssignees: string[];
   focusEntryId?: string;
   serverNow: string;
@@ -70,6 +70,9 @@ const errorMessages: Record<string, string> = {
   COMMERCIAL_CASE_NOT_FOUND: "Cette affaire n’est plus disponible.",
   ENTRY_NOT_FOUND: "Cette entrée n'existe plus.",
   ENTRY_NOT_TO_QUALIFY: "Cette entrée a déjà quitté la boîte À qualifier.",
+  ENTRY_ADMIN_COMPLETE_FORBIDDEN:
+    "Seul un administrateur peut classer une action affectée à une autre personne.",
+  ENTRY_NOT_ASSIGNED: "Cette action n’est plus ouverte.",
   ENTRY_NOT_ASSIGNED_TO_ACTOR: "Cette action est affectée à une autre personne.",
   ENTRY_NOT_DUE_FOR_SNOOZE: "Voir plus tard devient disponible après la remontée de l'entrée.",
   SNOOZE_DATE_IN_PAST: "La date Voir plus tard ne peut pas être dans le passé.",
@@ -1214,10 +1217,39 @@ function EntryDetail({
                     Réaffecter
                   </button>
                 </section>
+              ) : capabilities.canCompleteOthers ? (
+                <details className="entriesDerivedBox">
+                  <summary>Classer l’entrée</summary>
+                  <p>
+                    Cette action sera déplacée dans Terminées. Le responsable et l’historique sont
+                    conservés.
+                  </p>
+                  <label className="entriesField">
+                    <span>Résultat facultatif</span>
+                    <textarea
+                      rows={2}
+                      value={result}
+                      maxLength={4000}
+                      onChange={(event) => setResult(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="primaryButton"
+                    disabled={busy}
+                    onClick={() =>
+                      void mutate(
+                        { action: "adminComplete", entryId: entry.id, result },
+                        "Entrée classée dans Terminées.",
+                      )
+                    }
+                  >
+                    <Check size={15} /> Confirmer le classement
+                  </button>
+                </details>
               ) : (
                 <p className="entriesReadOnlyNote">
-                  Seule la personne actuellement affectée peut terminer, reporter ou réaffecter
-                  cette action.
+                  Cette action est affectée à une autre personne.
                 </p>
               )}
             </>
