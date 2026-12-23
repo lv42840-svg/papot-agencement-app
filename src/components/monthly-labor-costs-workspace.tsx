@@ -175,12 +175,13 @@ export function MonthlyLaborCostsWorkspace() {
         <h2>Coûts mensuels · salariés et holding</h2>
         <p>
           Après chaque paie, saisis le coût employeur des salariés ou le montant HT de la facture
-          holding pour le dirigeant, et les heures travaillées. Le coût horaire sert à valoriser les
-          heures déjà affectées aux chantiers. Les heures saisies ne sont jamais modifiées.
+          holding pour le dirigeant, et les heures travaillées. Tu peux renseigner le mois en cours
+          dès que ses montants et ses heures sont connus. Les heures saisies sur les chantiers ne
+          sont jamais modifiées.
         </p>
       </header>
       <div className="monthlyCostsPeriod">
-        <label htmlFor="monthly-cost-month">Mois de paie (terminé)</label>
+        <label htmlFor="monthly-cost-month">Mois de paie</label>
         <input
           id="monthly-cost-month"
           aria-label="Mois des coûts salariaux"
@@ -341,9 +342,9 @@ export function MonthlyLaborCostsWorkspace() {
           </div>
           <p className="monthlyCostsNote">
             Pour une semaine à cheval sur deux mois, la ventilation est estimée selon les horaires
-            habituels des jours ouvrés du salarié. Pour le mois en cours, PAPOT utilise
-            provisoirement le coût horaire employeur du mois précédent. Les mois clôturés exigent
-            leur propre paie ; si elle manque, le coût du chantier reste non calculable.
+            habituels des jours ouvrés du salarié. Le coût renseigné est utilisé dès sa saisie. Si
+            le mois en cours n’est pas encore renseigné, PAPOT reprend provisoirement le taux du
+            mois précédent. Pour un mois terminé, il faut son propre coût.
           </p>
         </>
       ) : null}

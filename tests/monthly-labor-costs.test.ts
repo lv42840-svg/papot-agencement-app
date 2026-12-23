@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  assertClosedMonth,
   monthlyHourlyRateEuro,
   monthlyLaborCostInputSchema,
   parseMonthlyLaborCostsPayload,
@@ -54,9 +53,18 @@ describe("monthly employer costs", () => {
     expect(corrected.records.find((r) => r.month === "2026-09")?.updatedBy).toBe("Lucien");
   });
 
-  it("rejects current and future months as well as invalid costs or hours", () => {
-    expect(() => assertClosedMonth("2026-10", new Date("2026-10-17T12:00:00Z"))).toThrow();
-    expect(() => assertClosedMonth("2026-09", new Date("2026-10-17T12:00:00Z"))).not.toThrow();
+  it("rejects future months as well as invalid costs or hours", () => {
+    for (const sourceType of ["SALARY", "HOLDING"] as const) {
+      expect(() =>
+        saveMonthlyLaborCost(
+          parseMonthlyLaborCostsPayload(null),
+          { ...september, month: "2026-12", sourceType },
+          ids,
+          "Nadia",
+          now,
+        ),
+      ).toThrow("MONTHLY_LABOR_COST_FUTURE_MONTH");
+    }
     expect(() => monthlyLaborCostInputSchema.parse({ ...september, workedHours: 0 })).not.toThrow();
     expect(() => monthlyLaborCostInputSchema.parse({ ...september, workedHours: 6.123 })).toThrow();
     expect(() =>
@@ -65,6 +73,41 @@ describe("monthly employer costs", () => {
     expect(() =>
       saveMonthlyLaborCost(parseMonthlyLaborCostsPayload(null), september, new Set(), "Nadia", now),
     ).toThrow("MONTHLY_LABOR_COST_PERSON_NOT_FOUND");
+  });
+
+  it("permet de saisir et valoriser la paie de décembre avant la fin du mois", () => {
+    const december = new Date("2026-12-23T09:00:00Z");
+    const initial = parseMonthlyLaborCostsPayload(null);
+    const previous = saveMonthlyLaborCost(
+      initial,
+      { ...september, month: "2026-11" },
+      ids,
+      "Nadia",
+      december,
+    );
+    const entries = [
+      { chantierId, userId: personId, activity: "WORKSHOP" as const, week: "2026-W51", hours: 10 },
+    ];
+    expect(
+      calculateChantierLaborCostEstimate(chantierId, entries, previous.records, [], december),
+    ).toEqual({ costCents: 25000, provisional: true });
+    const updated = saveMonthlyLaborCost(
+      previous,
+      {
+        ...september,
+        month: "2026-12",
+        employerCostCents: 468000,
+        sourceType: "SALARY",
+      },
+      ids,
+      "Nadia",
+      december,
+    );
+    expect(
+      calculateChantierLaborCostEstimate(chantierId, entries, updated.records, [], december),
+    ).toEqual({ costCents: 30000, provisional: false });
+    expect(updated.records.find((r) => r.month === "2026-12")?.sourceType).toBe("SALARY");
+    expect(entries[0].hours).toBe(10);
   });
 
   it("uses the employee's working-day share for a week crossing September and October", () => {
@@ -144,7 +187,7 @@ describe("monthly employer costs", () => {
         [],
         new Date("2026-10-31T12:00:00Z"),
       ),
-    ).toEqual({ costCents: 20_000, provisional: true });
+    ).toEqual({ costCents: 24_000, provisional: false });
   });
 
   it("refuse une estimation sans paie du mois précédent et gère décembre-janvier", () => {
