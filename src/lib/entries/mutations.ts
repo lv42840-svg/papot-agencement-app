@@ -108,6 +108,13 @@ export const entriesMutationSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().min(1).max(1000),
   }),
   z.object({
+    action: z.literal("adminReassignOrphan"),
+    entryId: z.string().uuid(),
+    previousAssigneeName: z.string().min(1).max(4000),
+    assigneeName: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(1000),
+  }),
+  z.object({
     action: z.literal("adminComplete"),
     entryId: z.string().uuid(),
     result: z.string().trim().max(4000).optional().default(""),
@@ -151,6 +158,7 @@ export type EntriesActor = {
   canManageTags?: boolean;
   canCompleteOthers?: boolean;
   assignmentCandidates?: string[];
+  knownAccountNames?: string[];
   notificationRecipients?: string[];
 };
 export type EntriesCapabilities = {
@@ -190,6 +198,46 @@ function assertAssignedToActor(entry: EntryRecord, actor: EntriesActor): void {
   ) {
     throw new Error("ENTRY_NOT_ASSIGNED_TO_ACTOR");
   }
+}
+
+function assignableNames(actor: EntriesActor): Map<string, string | null> {
+  const values = new Map<string, string | null>();
+  for (const name of actor.assignmentCandidates ?? [actor.displayName]) {
+    const key = normalizePersonName(name);
+    if (!key || name.length > 120) continue;
+    // Entries still store display names. Do not assign to an ambiguous label.
+    values.set(key, values.has(key) ? null : name);
+  }
+  return values;
+}
+
+function isOrphanedAssignment(entry: EntryRecord, knownNames: Set<string>): boolean {
+  const name = normalizePersonName(entry.assigneeName ?? "");
+  return entry.status === "ASSIGNED" && Boolean(name) && !knownNames.has(name);
+}
+
+function knownAccountKeys(actor: EntriesActor): Set<string> {
+  return new Set(
+    [
+      actor.displayName,
+      ...(actor.knownAccountNames ?? []),
+      ...(actor.assignmentCandidates ?? []),
+    ].map(normalizePersonName),
+  );
+}
+
+export function listRecoverableEntryIds(payload: EntriesPayload, actor: EntriesActor): string[] {
+  if (!entriesCapabilities(actor).canCompleteOthers) return [];
+  const names = knownAccountKeys(actor);
+  return payload.entries
+    .filter((entry) => isOrphanedAssignment(entry, names))
+    .map((entry) => entry.id);
+}
+
+function resolveAssignee(actor: EntriesActor, name: string): string {
+  const resolved = assignableNames(actor).get(normalizePersonName(name));
+  if (!resolved) throw new Error("ENTRY_ASSIGNEE_UNKNOWN");
+  return resolved;
 }
 
 function ensureTagIds(payload: EntriesPayload, tagIds: string[]): void {
@@ -410,7 +458,8 @@ export function applyEntriesMutation(
     entry.nextAction = input.nextAction;
     entry.tagIds = [...input.tagIds];
     entry.status = "ASSIGNED";
-    entry.assigneeName = input.assigneeName;
+    const assigneeName = resolveAssignee(actor, input.assigneeName);
+    entry.assigneeName = assigneeName;
     entry.dueDate = input.dueDate;
     entry.snoozedUntilDate = null;
     history(
@@ -424,7 +473,7 @@ export function applyEntriesMutation(
       entry,
       actor,
       "ASSIGNED",
-      `Affectée à ${input.assigneeName}, échéance ${input.dueDate}.`,
+      `Affectée à ${assigneeName}, échéance ${input.dueDate}.`,
       now,
     );
     return { payload, focusEntryId: entry.id };
@@ -444,6 +493,7 @@ export function applyEntriesMutation(
     entry.snoozedUntilDate = null;
 
     const createdActions: EntryRecord[] = input.actions.map((action) => {
+      const assigneeName = resolveAssignee(actor, action.assigneeName);
       const child: EntryRecord = {
         id: randomUUID(),
         rawText: action.text,
@@ -454,7 +504,7 @@ export function applyEntriesMutation(
         status: "ASSIGNED",
         createdAt: now,
         createdByName: actor.displayName,
-        assigneeName: action.assigneeName,
+        assigneeName,
         dueDate: action.dueDate,
         snoozedUntilDate: null,
         result: null,
@@ -472,7 +522,7 @@ export function applyEntriesMutation(
         child,
         actor,
         "ASSIGNED",
-        `Affectée à ${action.assigneeName}, échéance ${action.dueDate}.`,
+        `Affectée à ${assigneeName}, échéance ${action.dueDate}.`,
         now,
       );
       entry.derivedEntryIds.push(child.id);
@@ -513,6 +563,7 @@ export function applyEntriesMutation(
     assertAssignedToActor(entry, actor);
 
     const createdActions: EntryRecord[] = input.actions.map((action) => {
+      const assigneeName = resolveAssignee(actor, action.assigneeName);
       const child: EntryRecord = {
         id: randomUUID(),
         rawText: action.text,
@@ -523,7 +574,7 @@ export function applyEntriesMutation(
         status: "ASSIGNED",
         createdAt: now,
         createdByName: actor.displayName,
-        assigneeName: action.assigneeName,
+        assigneeName,
         dueDate: action.dueDate,
         snoozedUntilDate: null,
         result: null,
@@ -542,7 +593,7 @@ export function applyEntriesMutation(
         child,
         actor,
         "ASSIGNED",
-        `Affectée à ${action.assigneeName}, échéance ${action.dueDate}.`,
+        `Affectée à ${assigneeName}, échéance ${action.dueDate}.`,
         now,
       );
       entry.derivedEntryIds.push(child.id);
@@ -619,21 +670,32 @@ export function applyEntriesMutation(
     return { payload, focusEntryId: entry.id };
   }
 
-  if (input.action === "reassign") {
-    assertAssignedToActor(entry, actor);
+  if (input.action === "reassign" || input.action === "adminReassignOrphan") {
+    if (input.action === "adminReassignOrphan") {
+      requireCapability(capabilities.canCompleteOthers, "ENTRY_ADMIN_REASSIGN_FORBIDDEN");
+      if (
+        entry.assigneeName !== input.previousAssigneeName ||
+        !isOrphanedAssignment(entry, knownAccountKeys(actor))
+      ) {
+        throw new Error("ENTRY_ORPHAN_CONFLICT");
+      }
+    } else {
+      assertAssignedToActor(entry, actor);
+    }
     const oldAssignee = entry.assigneeName ?? actor.displayName;
-    entry.assigneeName = input.assigneeName;
+    const assigneeName = resolveAssignee(actor, input.assigneeName);
+    entry.assigneeName = assigneeName;
     history(
       entry,
       actor,
       "REASSIGNED",
-      `Réaffectée de ${oldAssignee} à ${input.assigneeName}. Motif : ${input.reason}`,
+      `Réaffectée ${input.action === "adminReassignOrphan" ? "par un administrateur " : ""}de ${oldAssignee} à ${assigneeName}. Motif : ${input.reason}`,
       now,
     );
     notify(
       payload,
       entry.id,
-      input.assigneeName,
+      assigneeName,
       `${actor.displayName} vous a réaffecté « ${entry.rawText} ». Échéance inchangée : ${entry.dueDate ?? "sans date"}.`,
       now,
     );
@@ -709,11 +771,8 @@ export function applyEntriesMutation(
   throw new Error("ENTRY_MUTATION_UNSUPPORTED");
 }
 
-export function listSuggestedAssignees(payload: EntriesPayload, actor: EntriesActor): string[] {
-  const names = new Set<string>([...(actor.assignmentCandidates ?? []), actor.displayName]);
-  for (const entry of payload.entries) {
-    if (entry.assigneeName) names.add(entry.assigneeName);
-    names.add(entry.createdByName);
-  }
-  return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b, "fr-FR"));
+export function listSuggestedAssignees(actor: EntriesActor): string[] {
+  return [...assignableNames(actor).values()]
+    .filter((name): name is string => name !== null)
+    .sort((a, b) => a.localeCompare(b, "fr-FR"));
 }

@@ -15,6 +15,28 @@ test("un admin peut classer une action affectée à quelqu’un d’autre depuis
   });
   expect([200, 409]).toContain(bootstrap.status());
   expect((await page.request.post("/api/auth/login", { data: account })).ok()).toBe(true);
+  const member = await page.request.post("/api/admin/users", {
+    data: {
+      action: "create",
+      username: "audit-entry-other",
+      displayName: "Autre responsable",
+      email: "audit-entry-other@example.test",
+    },
+  });
+  expect(member.ok()).toBe(true);
+  const { users } = await member.json();
+  const userId = users.find(
+    (user: { username: string }) => user.username === "audit-entry-other",
+  ).id;
+  const grant = await page.request.post("/api/admin/users", {
+    data: {
+      action: "replacePermissions",
+      userId,
+      modules: [{ moduleKey: "capture", accessLevel: "WRITE" }],
+      specialPermissions: [],
+    },
+  });
+  expect(grant.ok()).toBe(true);
   const title = "Revoir le dossier de classement";
   const api = "/api/desktop/entries";
   const created = await page.request.post(api, {

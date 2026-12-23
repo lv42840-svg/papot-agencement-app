@@ -39,6 +39,7 @@ type EntriesApiSnapshot = {
   actor: { userId: string; displayName: string };
   capabilities: { canQualify: boolean; canManageTags: boolean; canCompleteOthers: boolean };
   suggestedAssignees: string[];
+  recoverableEntryIds?: string[];
   focusEntryId?: string;
   serverNow: string;
 };
@@ -73,6 +74,8 @@ const errorMessages: Record<string, string> = {
   ENTRY_ADMIN_COMPLETE_FORBIDDEN:
     "Seul un administrateur peut classer une action affectée à une autre personne.",
   ENTRY_NOT_ASSIGNED: "Cette action n’est plus ouverte.",
+  ENTRY_ORPHAN_CONFLICT: "Le responsable a changé ou correspond à un compte. Actualise la page.",
+  ENTRY_ASSIGNEE_UNKNOWN: "Choisis une personne qui a accès aux Entrées dans Papot.",
   ENTRY_NOT_ASSIGNED_TO_ACTOR: "Cette action est affectée à une autre personne.",
   ENTRY_NOT_DUE_FOR_SNOOZE: "Voir plus tard devient disponible après la remontée de l'entrée.",
   SNOOZE_DATE_IN_PAST: "La date Voir plus tard ne peut pas être dans le passé.",
@@ -400,6 +403,9 @@ export function EntriesWorkspace({ focusEntryId }: { focusEntryId?: string }) {
                 actorName={snapshot.actor.displayName}
                 capabilities={snapshot.capabilities}
                 suggestedAssignees={snapshot.suggestedAssignees}
+                canRecoverAssignment={
+                  snapshot.recoverableEntryIds?.includes(selectedEntry.id) ?? false
+                }
                 busy={busy}
                 now={now}
                 mutate={mutate}
@@ -509,12 +515,45 @@ function EntryListRow({
   );
 }
 
+function EntryAssigneeField({
+  label,
+  value,
+  names,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  names: string[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="entriesField entriesAssigneeField">
+      <span>{label}</span>
+      <select
+        value={names.includes(value) ? value : ""}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Choisir un utilisateur…</option>
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function EntryDetail({
   entry,
   payload,
   actorName,
   capabilities,
   suggestedAssignees,
+  canRecoverAssignment,
   busy,
   now,
   mutate,
@@ -526,6 +565,7 @@ function EntryDetail({
   actorName: string;
   capabilities: EntriesApiSnapshot["capabilities"];
   suggestedAssignees: string[];
+  canRecoverAssignment: boolean;
   busy: boolean;
   now: Date;
   mutate: MutationFn;
@@ -748,23 +788,19 @@ function EntryDetail({
                           />
                         </label>
                         <div className="entriesTwoFields">
-                          <label className="entriesField">
-                            <span>Responsable</span>
-                            <input
-                              list={`entry-assignees-${entry.id}`}
-                              value={actionDraft.assigneeName}
-                              onChange={(event) =>
-                                setActionDrafts((current) =>
-                                  current.map((item) =>
-                                    item.id === actionDraft.id
-                                      ? { ...item, assigneeName: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              placeholder="Choisir un utilisateur…"
-                            />
-                          </label>
+                          <EntryAssigneeField
+                            label="Responsable"
+                            value={actionDraft.assigneeName}
+                            names={suggestedAssignees}
+                            disabled={busy}
+                            onChange={(assigneeName) =>
+                              setActionDrafts((current) =>
+                                current.map((item) =>
+                                  item.id === actionDraft.id ? { ...item, assigneeName } : item,
+                                ),
+                              )
+                            }
+                          />
                           <label className="entriesField">
                             <span>Date limite</span>
                             <input
@@ -784,11 +820,6 @@ function EntryDetail({
                         </div>
                       </div>
                     ))}
-                    <datalist id={`entry-assignees-${entry.id}`}>
-                      {suggestedAssignees.map((name) => (
-                        <option value={name} key={name} />
-                      ))}
-                    </datalist>
                     <button
                       type="button"
                       className="secondaryButton"
@@ -1016,23 +1047,19 @@ function EntryDetail({
                           />
                         </label>
                         <div className="entriesTwoFields">
-                          <label className="entriesField">
-                            <span>Responsable</span>
-                            <input
-                              list={`entry-assigned-actions-${entry.id}`}
-                              value={actionDraft.assigneeName}
-                              onChange={(event) =>
-                                setActionDrafts((current) =>
-                                  current.map((item) =>
-                                    item.id === actionDraft.id
-                                      ? { ...item, assigneeName: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              placeholder="Choisir un utilisateur…"
-                            />
-                          </label>
+                          <EntryAssigneeField
+                            label="Responsable"
+                            value={actionDraft.assigneeName}
+                            names={suggestedAssignees}
+                            disabled={busy}
+                            onChange={(assigneeName) =>
+                              setActionDrafts((current) =>
+                                current.map((item) =>
+                                  item.id === actionDraft.id ? { ...item, assigneeName } : item,
+                                ),
+                              )
+                            }
+                          />
                           <label className="entriesField">
                             <span>Date limite</span>
                             <input
@@ -1052,11 +1079,6 @@ function EntryDetail({
                         </div>
                       </div>
                     ))}
-                    <datalist id={`entry-assigned-actions-${entry.id}`}>
-                      {suggestedAssignees.map((name) => (
-                        <option value={name} key={name} />
-                      ))}
-                    </datalist>
                     <div className="buttonRow">
                       <button
                         type="button"
@@ -1177,19 +1199,13 @@ function EntryDetail({
                   </button>
                   <div className="entriesDivider" />
                   <div className="entriesTwoFields">
-                    <label className="entriesField">
-                      <span>Nouveau responsable</span>
-                      <input
-                        list={`reassign-${entry.id}`}
-                        value={newAssignee}
-                        onChange={(event) => setNewAssignee(event.target.value)}
-                      />
-                      <datalist id={`reassign-${entry.id}`}>
-                        {suggestedAssignees.map((name) => (
-                          <option value={name} key={name} />
-                        ))}
-                      </datalist>
-                    </label>
+                    <EntryAssigneeField
+                      label="Nouveau responsable"
+                      value={newAssignee}
+                      names={suggestedAssignees}
+                      disabled={busy}
+                      onChange={setNewAssignee}
+                    />
                     <label className="entriesField">
                       <span>Motif obligatoire</span>
                       <input
@@ -1218,35 +1234,84 @@ function EntryDetail({
                   </button>
                 </section>
               ) : capabilities.canCompleteOthers ? (
-                <details className="entriesDerivedBox">
-                  <summary>Classer l’entrée</summary>
-                  <p>
-                    Cette action sera déplacée dans Terminées. Le responsable et l’historique sont
-                    conservés.
-                  </p>
-                  <label className="entriesField">
-                    <span>Résultat facultatif</span>
-                    <textarea
-                      rows={2}
-                      value={result}
-                      maxLength={4000}
-                      onChange={(event) => setResult(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="primaryButton"
-                    disabled={busy}
-                    onClick={() =>
-                      void mutate(
-                        { action: "adminComplete", entryId: entry.id, result },
-                        "Entrée classée dans Terminées.",
-                      )
-                    }
-                  >
-                    <Check size={15} /> Confirmer le classement
-                  </button>
-                </details>
+                <>
+                  {canRecoverAssignment ? (
+                    <details className="entriesDerivedBox">
+                      <summary>Corriger le responsable</summary>
+                      <p>Le nom actuel ne correspond à aucun compte Papot.</p>
+                      <div className="entriesTwoFields">
+                        <EntryAssigneeField
+                          label="Responsable de remplacement"
+                          value={newAssignee}
+                          names={suggestedAssignees}
+                          disabled={busy}
+                          onChange={setNewAssignee}
+                        />
+                        <label className="entriesField">
+                          <span>Motif de la correction</span>
+                          <input
+                            value={reassignReason}
+                            maxLength={1000}
+                            onChange={(event) => setReassignReason(event.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        disabled={busy || !newAssignee || !reassignReason.trim()}
+                        onClick={() =>
+                          void mutate(
+                            {
+                              action: "adminReassignOrphan",
+                              entryId: entry.id,
+                              previousAssigneeName: entry.assigneeName,
+                              assigneeName: newAssignee,
+                              reason: reassignReason,
+                            },
+                            "Responsable corrigé. L’entrée reste ouverte et l’échéance est inchangée.",
+                          ).then((saved) => {
+                            if (saved) {
+                              setNewAssignee("");
+                              setReassignReason("");
+                            }
+                          })
+                        }
+                      >
+                        Confirmer la correction
+                      </button>
+                    </details>
+                  ) : null}
+                  <details className="entriesDerivedBox">
+                    <summary>Classer l’entrée</summary>
+                    <p>
+                      Cette action sera déplacée dans Terminées. Le responsable et l’historique sont
+                      conservés.
+                    </p>
+                    <label className="entriesField">
+                      <span>Résultat facultatif</span>
+                      <textarea
+                        rows={2}
+                        value={result}
+                        maxLength={4000}
+                        onChange={(event) => setResult(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={busy}
+                      onClick={() =>
+                        void mutate(
+                          { action: "adminComplete", entryId: entry.id, result },
+                          "Entrée classée dans Terminées.",
+                        )
+                      }
+                    >
+                      <Check size={15} /> Confirmer le classement
+                    </button>
+                  </details>
+                </>
               ) : (
                 <p className="entriesReadOnlyNote">
                   Cette action est affectée à une autre personne.
@@ -2164,6 +2229,17 @@ function EntriesStyles() {
         color: #5b5763;
         font-size: 10px;
         font-weight: 750;
+      }
+      .entriesAssigneeField {
+        display: grid;
+        gap: 7px;
+        min-width: 0;
+      }
+      .entriesAssigneeField select {
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        font-size: 16px;
       }
       .entriesTwoFields {
         display: grid;

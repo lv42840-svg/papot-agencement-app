@@ -8,6 +8,7 @@ import { createEntriesRepository } from "@/lib/entries/create-repository";
 import type { EntriesPayload } from "@/lib/entries/domain";
 import {
   entriesCapabilities,
+  listRecoverableEntryIds,
   listSuggestedAssignees,
   type EntriesActor,
 } from "@/lib/entries/mutations";
@@ -22,7 +23,8 @@ function snapshot(payload: EntriesPayload, actor: EntriesActor, focusEntryId?: s
     payload,
     actor: { userId: actor.userId, displayName: actor.displayName },
     capabilities: entriesCapabilities(actor),
-    suggestedAssignees: listSuggestedAssignees(payload, actor),
+    suggestedAssignees: listSuggestedAssignees(actor),
+    recoverableEntryIds: listRecoverableEntryIds(payload, actor),
     focusEntryId,
     serverNow: new Date().toISOString(),
   };
