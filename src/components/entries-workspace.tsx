@@ -509,6 +509,58 @@ function EntryListRow({
   );
 }
 
+function EntryAssigneeField({
+  label,
+  value,
+  names,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  names: string[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [custom, setCustom] = useState(false);
+  const usesCustom = custom || (value !== "" && !names.includes(value));
+  return (
+    <div className="entriesAssigneeField">
+      <label className="entriesField">
+        <span>{label}</span>
+        <select
+          value={usesCustom ? "custom" : value ? `user:${value}` : ""}
+          disabled={disabled}
+          onChange={(event) => {
+            const selected = event.target.value;
+            setCustom(selected === "custom");
+            onChange(selected.startsWith("user:") ? selected.slice(5) : "");
+          }}
+        >
+          <option value="">Choisir un utilisateur…</option>
+          {names.map((name) => (
+            <option key={name} value={`user:${name}`}>
+              {name}
+            </option>
+          ))}
+          <option value="custom">Autre nom…</option>
+        </select>
+      </label>
+      {usesCustom ? (
+        <label className="entriesField">
+          <span>Nom du responsable</span>
+          <input
+            value={value}
+            maxLength={120}
+            disabled={disabled}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
 function EntryDetail({
   entry,
   payload,
@@ -748,23 +800,19 @@ function EntryDetail({
                           />
                         </label>
                         <div className="entriesTwoFields">
-                          <label className="entriesField">
-                            <span>Responsable</span>
-                            <input
-                              list={`entry-assignees-${entry.id}`}
-                              value={actionDraft.assigneeName}
-                              onChange={(event) =>
-                                setActionDrafts((current) =>
-                                  current.map((item) =>
-                                    item.id === actionDraft.id
-                                      ? { ...item, assigneeName: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              placeholder="Choisir un utilisateur…"
-                            />
-                          </label>
+                          <EntryAssigneeField
+                            label="Responsable"
+                            value={actionDraft.assigneeName}
+                            names={suggestedAssignees}
+                            disabled={busy}
+                            onChange={(assigneeName) =>
+                              setActionDrafts((current) =>
+                                current.map((item) =>
+                                  item.id === actionDraft.id ? { ...item, assigneeName } : item,
+                                ),
+                              )
+                            }
+                          />
                           <label className="entriesField">
                             <span>Date limite</span>
                             <input
@@ -784,11 +832,6 @@ function EntryDetail({
                         </div>
                       </div>
                     ))}
-                    <datalist id={`entry-assignees-${entry.id}`}>
-                      {suggestedAssignees.map((name) => (
-                        <option value={name} key={name} />
-                      ))}
-                    </datalist>
                     <button
                       type="button"
                       className="secondaryButton"
@@ -1016,23 +1059,19 @@ function EntryDetail({
                           />
                         </label>
                         <div className="entriesTwoFields">
-                          <label className="entriesField">
-                            <span>Responsable</span>
-                            <input
-                              list={`entry-assigned-actions-${entry.id}`}
-                              value={actionDraft.assigneeName}
-                              onChange={(event) =>
-                                setActionDrafts((current) =>
-                                  current.map((item) =>
-                                    item.id === actionDraft.id
-                                      ? { ...item, assigneeName: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              placeholder="Choisir un utilisateur…"
-                            />
-                          </label>
+                          <EntryAssigneeField
+                            label="Responsable"
+                            value={actionDraft.assigneeName}
+                            names={suggestedAssignees}
+                            disabled={busy}
+                            onChange={(assigneeName) =>
+                              setActionDrafts((current) =>
+                                current.map((item) =>
+                                  item.id === actionDraft.id ? { ...item, assigneeName } : item,
+                                ),
+                              )
+                            }
+                          />
                           <label className="entriesField">
                             <span>Date limite</span>
                             <input
@@ -1052,11 +1091,6 @@ function EntryDetail({
                         </div>
                       </div>
                     ))}
-                    <datalist id={`entry-assigned-actions-${entry.id}`}>
-                      {suggestedAssignees.map((name) => (
-                        <option value={name} key={name} />
-                      ))}
-                    </datalist>
                     <div className="buttonRow">
                       <button
                         type="button"
@@ -1177,19 +1211,13 @@ function EntryDetail({
                   </button>
                   <div className="entriesDivider" />
                   <div className="entriesTwoFields">
-                    <label className="entriesField">
-                      <span>Nouveau responsable</span>
-                      <input
-                        list={`reassign-${entry.id}`}
-                        value={newAssignee}
-                        onChange={(event) => setNewAssignee(event.target.value)}
-                      />
-                      <datalist id={`reassign-${entry.id}`}>
-                        {suggestedAssignees.map((name) => (
-                          <option value={name} key={name} />
-                        ))}
-                      </datalist>
-                    </label>
+                    <EntryAssigneeField
+                      label="Nouveau responsable"
+                      value={newAssignee}
+                      names={suggestedAssignees}
+                      disabled={busy}
+                      onChange={setNewAssignee}
+                    />
                     <label className="entriesField">
                       <span>Motif obligatoire</span>
                       <input
@@ -2164,6 +2192,18 @@ function EntriesStyles() {
         color: #5b5763;
         font-size: 10px;
         font-weight: 750;
+      }
+      .entriesAssigneeField {
+        display: grid;
+        gap: 7px;
+        min-width: 0;
+      }
+      .entriesAssigneeField select,
+      .entriesAssigneeField input {
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        font-size: 16px;
       }
       .entriesTwoFields {
         display: grid;
