@@ -37,7 +37,7 @@ test("un compte technique admin reste traçable, mais hors personnel et responsa
     canManagePermissions: true,
     mustChangePassword: true,
   });
-  for (const module of snapshot.modules) expect(dot.modulePermissions[module.key]).toBe("WRITE");
+  for (const permissionModule of snapshot.modules) expect(dot.modulePermissions[permissionModule.key]).toBe("WRITE");
   for (const permission of snapshot.specialPermissions)
     expect(dot.specialPermissions).toContain(permission.key);
   expect(dot.specialPermissions).not.toContain("account.technical");
