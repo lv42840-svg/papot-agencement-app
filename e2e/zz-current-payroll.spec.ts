@@ -40,6 +40,6 @@ test("la paie du mois en cours est saisissable et conservée après rechargement
   await page.getByRole("button", { name: "Coûts mensuels", exact: true }).click();
   await selectMonth();
   await expect(row).toContainText("Enregistré pour ce mois");
-  await expect(row.getByLabel("Coût mensuel Audit Admin")).toHaveValue("2500");
+  await expect(row.getByLabel("Coût mensuel Audit Admin")).toHaveValue("2500,00");
   await expect(row.getByLabel("Heures travaillées Audit Admin")).toHaveValue("100");
 });
