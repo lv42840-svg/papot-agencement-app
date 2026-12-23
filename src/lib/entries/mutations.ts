@@ -217,17 +217,21 @@ function isOrphanedAssignment(entry: EntryRecord, knownNames: Set<string>): bool
 }
 
 function knownAccountKeys(actor: EntriesActor): Set<string> {
-  return new Set([
-    actor.displayName,
-    ...(actor.knownAccountNames ?? []),
-    ...(actor.assignmentCandidates ?? []),
-  ].map(normalizePersonName));
+  return new Set(
+    [
+      actor.displayName,
+      ...(actor.knownAccountNames ?? []),
+      ...(actor.assignmentCandidates ?? []),
+    ].map(normalizePersonName),
+  );
 }
 
 export function listRecoverableEntryIds(payload: EntriesPayload, actor: EntriesActor): string[] {
   if (!entriesCapabilities(actor).canCompleteOthers) return [];
   const names = knownAccountKeys(actor);
-  return payload.entries.filter((entry) => isOrphanedAssignment(entry, names)).map((entry) => entry.id);
+  return payload.entries
+    .filter((entry) => isOrphanedAssignment(entry, names))
+    .map((entry) => entry.id);
 }
 
 function resolveAssignee(actor: EntriesActor, name: string): string {

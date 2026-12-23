@@ -403,7 +403,9 @@ export function EntriesWorkspace({ focusEntryId }: { focusEntryId?: string }) {
                 actorName={snapshot.actor.displayName}
                 capabilities={snapshot.capabilities}
                 suggestedAssignees={snapshot.suggestedAssignees}
-                canRecoverAssignment={snapshot.recoverableEntryIds?.includes(selectedEntry.id) ?? false}
+                canRecoverAssignment={
+                  snapshot.recoverableEntryIds?.includes(selectedEntry.id) ?? false
+                }
                 busy={busy}
                 now={now}
                 mutate={mutate}

@@ -193,24 +193,53 @@ describe("classement administrateur", () => {
     };
     expect(listRecoverableEntryIds(payload, actor)).toEqual([]);
     expect(listRecoverableEntryIds(payload, admin)).toEqual([entryId]);
-    expect(() => applyEntriesMutation(payload, recovery, actor)).toThrow("ENTRY_ADMIN_REASSIGN_FORBIDDEN");
-    expect(() => applyEntriesMutation(payload, recovery, { ...admin, canQualify: false })).toThrow("ENTRY_ADMIN_REASSIGN_FORBIDDEN");
-    expect(() => applyEntriesMutation(payload, recovery, {
-      ...admin, knownAccountNames: ["Ancien nom"],
-    })).toThrow("ENTRY_ORPHAN_CONFLICT");
-    expect(() => applyEntriesMutation(payload, {
-      ...recovery, previousAssigneeName: "Un autre nom",
-    }, admin)).toThrow("ENTRY_ORPHAN_CONFLICT");
-    expect(() => applyEntriesMutation(payload, {
-      ...recovery, assigneeName: "Aucun compte",
-    }, admin)).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
+    expect(() => applyEntriesMutation(payload, recovery, actor)).toThrow(
+      "ENTRY_ADMIN_REASSIGN_FORBIDDEN",
+    );
+    expect(() => applyEntriesMutation(payload, recovery, { ...admin, canQualify: false })).toThrow(
+      "ENTRY_ADMIN_REASSIGN_FORBIDDEN",
+    );
+    expect(() =>
+      applyEntriesMutation(payload, recovery, {
+        ...admin,
+        knownAccountNames: ["Ancien nom"],
+      }),
+    ).toThrow("ENTRY_ORPHAN_CONFLICT");
+    expect(() =>
+      applyEntriesMutation(
+        payload,
+        {
+          ...recovery,
+          previousAssigneeName: "Un autre nom",
+        },
+        admin,
+      ),
+    ).toThrow("ENTRY_ORPHAN_CONFLICT");
+    expect(() =>
+      applyEntriesMutation(
+        payload,
+        {
+          ...recovery,
+          assigneeName: "Aucun compte",
+        },
+        admin,
+      ),
+    ).toThrow("ENTRY_ASSIGNEE_UNKNOWN");
     const result = applyEntriesMutation(payload, recovery, admin);
     expect(result.payload.entries[0]).toMatchObject({
-      id: entryId, status: "ASSIGNED", assigneeName: "Lucien", dueDate: "2026-12-29",
+      id: entryId,
+      status: "ASSIGNED",
+      assigneeName: "Lucien",
+      dueDate: "2026-12-29",
     });
-    expect(result.payload.entries[0].history.at(-1)).toMatchObject({ type: "REASSIGNED", actorName: "Lucien" });
+    expect(result.payload.entries[0].history.at(-1)).toMatchObject({
+      type: "REASSIGNED",
+      actorName: "Lucien",
+    });
     expect(result.payload.notifications.at(-1)).toMatchObject({ entryId, recipientName: "Lucien" });
-    expect(() => applyEntriesMutation(result.payload, recovery, admin)).toThrow("ENTRY_ORPHAN_CONFLICT");
+    expect(() => applyEntriesMutation(result.payload, recovery, admin)).toThrow(
+      "ENTRY_ORPHAN_CONFLICT",
+    );
   });
 
   it("conserve l’attribution et trace l’admin qui classe", () => {
