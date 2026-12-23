@@ -79,19 +79,15 @@ export function resolveLaborCostForWorkedMonth(
   byPersonMonth: ReadonlyMap<string, MonthlyLaborCostRecord>,
   now = new Date(),
 ): { record: MonthlyLaborCostRecord; provisional: boolean } | null {
-  const provisional = workedMonth === parisCurrentMonth(now);
+  const monthInProgress = workedMonth === parisCurrentMonth(now);
   const current = byPersonMonth.get(`${personId}:${workedMonth}`);
-  if (provisional && current?.sourceType === "HOLDING" && current.workedHours > 0) {
-    return { record: current, provisional: true };
+  if (current?.workedHours && current.workedHours > 0) {
+    return { record: current, provisional: monthInProgress && current.sourceType === "HOLDING" };
   }
-  const recordMonth = provisional ? previousMonthKey(workedMonth) : workedMonth;
-  const record = byPersonMonth.get(`${personId}:${recordMonth}`);
-  return record && record.workedHours > 0 ? { record, provisional } : null;
-}
-
-export function assertClosedMonth(month: string, now = new Date()): void {
-  monthlyKeySchema.parse(month);
-  if (month >= parisCurrentMonth(now)) throw new Error("MONTHLY_LABOR_COST_MONTH_NOT_CLOSED");
+  // An explicit salary entry with no worked hours does not define an hourly rate.
+  if (!monthInProgress || current?.sourceType === "SALARY") return null;
+  const previous = byPersonMonth.get(`${personId}:${previousMonthKey(workedMonth)}`);
+  return previous && previous.workedHours > 0 ? { record: previous, provisional: true } : null;
 }
 
 /** Zero hours retains the whole charge, but does not manufacture an hourly rate. */
@@ -109,9 +105,7 @@ export function saveMonthlyLaborCost(
   now = new Date(),
 ): MonthlyLaborCostsPayload {
   const input = monthlyLaborCostInputSchema.parse(rawInput);
-  if (input.sourceType === "HOLDING") {
-    if (input.month > parisCurrentMonth(now)) throw new Error("MONTHLY_LABOR_COST_FUTURE_MONTH");
-  } else assertClosedMonth(input.month, now);
+  if (input.month > parisCurrentMonth(now)) throw new Error("MONTHLY_LABOR_COST_FUTURE_MONTH");
   if (!personIds.has(input.personId)) throw new Error("MONTHLY_LABOR_COST_PERSON_NOT_FOUND");
   const payload = structuredClone(parseMonthlyLaborCostsPayload(source));
   const existing =
