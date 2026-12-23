@@ -39,6 +39,7 @@ type EntriesApiSnapshot = {
   actor: { userId: string; displayName: string };
   capabilities: { canQualify: boolean; canManageTags: boolean; canCompleteOthers: boolean };
   suggestedAssignees: string[];
+  recoverableEntryIds?: string[];
   focusEntryId?: string;
   serverNow: string;
 };
@@ -73,6 +74,7 @@ const errorMessages: Record<string, string> = {
   ENTRY_ADMIN_COMPLETE_FORBIDDEN:
     "Seul un administrateur peut classer une action affectée à une autre personne.",
   ENTRY_NOT_ASSIGNED: "Cette action n’est plus ouverte.",
+  ENTRY_ORPHAN_CONFLICT: "Le responsable a changé ou correspond à un compte. Actualise la page.",
   ENTRY_ASSIGNEE_UNKNOWN: "Choisis une personne qui a accès aux Entrées dans Papot.",
   ENTRY_NOT_ASSIGNED_TO_ACTOR: "Cette action est affectée à une autre personne.",
   ENTRY_NOT_DUE_FOR_SNOOZE: "Voir plus tard devient disponible après la remontée de l'entrée.",
@@ -401,6 +403,7 @@ export function EntriesWorkspace({ focusEntryId }: { focusEntryId?: string }) {
                 actorName={snapshot.actor.displayName}
                 capabilities={snapshot.capabilities}
                 suggestedAssignees={snapshot.suggestedAssignees}
+                canRecoverAssignment={snapshot.recoverableEntryIds?.includes(selectedEntry.id) ?? false}
                 busy={busy}
                 now={now}
                 mutate={mutate}
@@ -548,6 +551,7 @@ function EntryDetail({
   actorName,
   capabilities,
   suggestedAssignees,
+  canRecoverAssignment,
   busy,
   now,
   mutate,
@@ -559,6 +563,7 @@ function EntryDetail({
   actorName: string;
   capabilities: EntriesApiSnapshot["capabilities"];
   suggestedAssignees: string[];
+  canRecoverAssignment: boolean;
   busy: boolean;
   now: Date;
   mutate: MutationFn;
@@ -1227,35 +1232,84 @@ function EntryDetail({
                   </button>
                 </section>
               ) : capabilities.canCompleteOthers ? (
-                <details className="entriesDerivedBox">
-                  <summary>Classer l’entrée</summary>
-                  <p>
-                    Cette action sera déplacée dans Terminées. Le responsable et l’historique sont
-                    conservés.
-                  </p>
-                  <label className="entriesField">
-                    <span>Résultat facultatif</span>
-                    <textarea
-                      rows={2}
-                      value={result}
-                      maxLength={4000}
-                      onChange={(event) => setResult(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="primaryButton"
-                    disabled={busy}
-                    onClick={() =>
-                      void mutate(
-                        { action: "adminComplete", entryId: entry.id, result },
-                        "Entrée classée dans Terminées.",
-                      )
-                    }
-                  >
-                    <Check size={15} /> Confirmer le classement
-                  </button>
-                </details>
+                <>
+                  {canRecoverAssignment ? (
+                    <details className="entriesDerivedBox">
+                      <summary>Corriger le responsable</summary>
+                      <p>Le nom actuel ne correspond à aucun compte Papot.</p>
+                      <div className="entriesTwoFields">
+                        <EntryAssigneeField
+                          label="Responsable de remplacement"
+                          value={newAssignee}
+                          names={suggestedAssignees}
+                          disabled={busy}
+                          onChange={setNewAssignee}
+                        />
+                        <label className="entriesField">
+                          <span>Motif de la correction</span>
+                          <input
+                            value={reassignReason}
+                            maxLength={1000}
+                            onChange={(event) => setReassignReason(event.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondaryButton"
+                        disabled={busy || !newAssignee || !reassignReason.trim()}
+                        onClick={() =>
+                          void mutate(
+                            {
+                              action: "adminReassignOrphan",
+                              entryId: entry.id,
+                              previousAssigneeName: entry.assigneeName,
+                              assigneeName: newAssignee,
+                              reason: reassignReason,
+                            },
+                            "Responsable corrigé. L’entrée reste ouverte et l’échéance est inchangée.",
+                          ).then((saved) => {
+                            if (saved) {
+                              setNewAssignee("");
+                              setReassignReason("");
+                            }
+                          })
+                        }
+                      >
+                        Confirmer la correction
+                      </button>
+                    </details>
+                  ) : null}
+                  <details className="entriesDerivedBox">
+                    <summary>Classer l’entrée</summary>
+                    <p>
+                      Cette action sera déplacée dans Terminées. Le responsable et l’historique sont
+                      conservés.
+                    </p>
+                    <label className="entriesField">
+                      <span>Résultat facultatif</span>
+                      <textarea
+                        rows={2}
+                        value={result}
+                        maxLength={4000}
+                        onChange={(event) => setResult(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="primaryButton"
+                      disabled={busy}
+                      onClick={() =>
+                        void mutate(
+                          { action: "adminComplete", entryId: entry.id, result },
+                          "Entrée classée dans Terminées.",
+                        )
+                      }
+                    >
+                      <Check size={15} /> Confirmer le classement
+                    </button>
+                  </details>
+                </>
               ) : (
                 <p className="entriesReadOnlyNote">
                   Cette action est affectée à une autre personne.

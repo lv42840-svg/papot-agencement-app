@@ -93,4 +93,36 @@ test("choix du responsable et réaffectation sur Entrées au format iPhone", asy
     assigneeName: "Responsable de test",
     dueDate: "2026-12-29",
   });
+
+  const recovery = {
+    action: "adminReassignOrphan",
+    entryId,
+    previousAssigneeName: "Responsable de test",
+    assigneeName: "Audit Admin",
+    reason: "Corriger le nom sans compte",
+  };
+  expect((await page.request.post(api, { data: recovery })).status()).toBe(409);
+  expect((await page.request.post("/api/admin/users", {
+    data: {
+      action: "updateProfile",
+      userId,
+      username: "audit-entry-mobile",
+      displayName: "Responsable renommé",
+      email: "audit-entry-mobile@example.test",
+    },
+  })).ok()).toBe(true);
+  await page.reload();
+  await page.getByText("Corriger le responsable", { exact: true }).tap();
+  await page.getByRole("combobox", { name: "Responsable de remplacement" }).selectOption("Audit Admin");
+  await page.getByRole("textbox", { name: "Motif de la correction" }).fill(recovery.reason);
+  await page.getByRole("button", { name: "Confirmer la correction" }).tap();
+  await expect(page.getByText("Responsable corrigé. L’entrée reste ouverte et l’échéance est inchangée.")).toBeVisible();
+  await page.reload();
+  const recovered = await (await page.request.get(api)).json();
+  expect(recovered.payload.entries.find((entry: { id: string }) => entry.id === entryId)).toMatchObject({
+    status: "ASSIGNED",
+    assigneeName: "Audit Admin",
+    dueDate: "2026-12-29",
+  });
+  expect(recovered.recoverableEntryIds).not.toContain(entryId);
 });

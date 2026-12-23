@@ -108,6 +108,13 @@ export const entriesMutationSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().min(1).max(1000),
   }),
   z.object({
+    action: z.literal("adminReassignOrphan"),
+    entryId: z.string().uuid(),
+    previousAssigneeName: z.string().min(1).max(4000),
+    assigneeName: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(1000),
+  }),
+  z.object({
     action: z.literal("adminComplete"),
     entryId: z.string().uuid(),
     result: z.string().trim().max(4000).optional().default(""),
@@ -151,6 +158,7 @@ export type EntriesActor = {
   canManageTags?: boolean;
   canCompleteOthers?: boolean;
   assignmentCandidates?: string[];
+  knownAccountNames?: string[];
   notificationRecipients?: string[];
 };
 export type EntriesCapabilities = {
@@ -201,6 +209,25 @@ function assignableNames(actor: EntriesActor): Map<string, string | null> {
     values.set(key, values.has(key) ? null : name);
   }
   return values;
+}
+
+function isOrphanedAssignment(entry: EntryRecord, knownNames: Set<string>): boolean {
+  const name = normalizePersonName(entry.assigneeName ?? "");
+  return entry.status === "ASSIGNED" && Boolean(name) && !knownNames.has(name);
+}
+
+function knownAccountKeys(actor: EntriesActor): Set<string> {
+  return new Set([
+    actor.displayName,
+    ...(actor.knownAccountNames ?? []),
+    ...(actor.assignmentCandidates ?? []),
+  ].map(normalizePersonName));
+}
+
+export function listRecoverableEntryIds(payload: EntriesPayload, actor: EntriesActor): string[] {
+  if (!entriesCapabilities(actor).canCompleteOthers) return [];
+  const names = knownAccountKeys(actor);
+  return payload.entries.filter((entry) => isOrphanedAssignment(entry, names)).map((entry) => entry.id);
 }
 
 function resolveAssignee(actor: EntriesActor, name: string): string {
@@ -639,8 +666,18 @@ export function applyEntriesMutation(
     return { payload, focusEntryId: entry.id };
   }
 
-  if (input.action === "reassign") {
-    assertAssignedToActor(entry, actor);
+  if (input.action === "reassign" || input.action === "adminReassignOrphan") {
+    if (input.action === "adminReassignOrphan") {
+      requireCapability(capabilities.canCompleteOthers, "ENTRY_ADMIN_REASSIGN_FORBIDDEN");
+      if (
+        entry.assigneeName !== input.previousAssigneeName ||
+        !isOrphanedAssignment(entry, knownAccountKeys(actor))
+      ) {
+        throw new Error("ENTRY_ORPHAN_CONFLICT");
+      }
+    } else {
+      assertAssignedToActor(entry, actor);
+    }
     const oldAssignee = entry.assigneeName ?? actor.displayName;
     const assigneeName = resolveAssignee(actor, input.assigneeName);
     entry.assigneeName = assigneeName;
@@ -648,7 +685,7 @@ export function applyEntriesMutation(
       entry,
       actor,
       "REASSIGNED",
-      `Réaffectée de ${oldAssignee} à ${assigneeName}. Motif : ${input.reason}`,
+      `Réaffectée ${input.action === "adminReassignOrphan" ? "par un administrateur " : ""}de ${oldAssignee} à ${assigneeName}. Motif : ${input.reason}`,
       now,
     );
     notify(
