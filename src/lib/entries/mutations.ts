@@ -108,6 +108,11 @@ export const entriesMutationSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().min(1).max(1000),
   }),
   z.object({
+    action: z.literal("adminComplete"),
+    entryId: z.string().uuid(),
+    result: z.string().trim().max(4000).optional().default(""),
+  }),
+  z.object({
     action: z.literal("complete"),
     entryId: z.string().uuid(),
     result: z.string().trim().max(4000).optional().default(""),
@@ -144,16 +149,22 @@ export type EntriesActor = {
   displayName: string;
   canQualify?: boolean;
   canManageTags?: boolean;
+  canCompleteOthers?: boolean;
   assignmentCandidates?: string[];
   notificationRecipients?: string[];
 };
-export type EntriesCapabilities = { canQualify: boolean; canManageTags: boolean };
+export type EntriesCapabilities = {
+  canQualify: boolean;
+  canManageTags: boolean;
+  canCompleteOthers: boolean;
+};
 export type EntriesMutationResult = { payload: EntriesPayload; focusEntryId?: string };
 
 export function entriesCapabilities(actor: EntriesActor): EntriesCapabilities {
   return {
     canQualify: actor.canQualify === true,
     canManageTags: actor.canManageTags === true,
+    canCompleteOthers: actor.canQualify === true && actor.canCompleteOthers === true,
   };
 }
 
@@ -624,6 +635,24 @@ export function applyEntriesMutation(
       entry.id,
       input.assigneeName,
       `${actor.displayName} vous a réaffecté « ${entry.rawText} ». Échéance inchangée : ${entry.dueDate ?? "sans date"}.`,
+      now,
+    );
+    return { payload, focusEntryId: entry.id };
+  }
+
+  if (input.action === "adminComplete") {
+    requireCapability(capabilities.canCompleteOthers, "ENTRY_ADMIN_COMPLETE_FORBIDDEN");
+    if (entry.status !== "ASSIGNED") throw new Error("ENTRY_NOT_ASSIGNED");
+    entry.status = "DONE";
+    if (input.result) entry.result = input.result;
+    entry.completedAt = now;
+    history(
+      entry,
+      actor,
+      "COMPLETED",
+      input.result
+        ? `Classée par un administrateur : ${input.result}`
+        : "Classée par un administrateur.",
       now,
     );
     return { payload, focusEntryId: entry.id };

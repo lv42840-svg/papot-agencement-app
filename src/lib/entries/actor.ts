@@ -20,6 +20,7 @@ export async function buildEntriesActor(context: ModuleRequestContext): Promise<
     displayName: context.user.displayName,
     canQualify: context.moduleAccess.canWrite,
     canManageTags: context.user.canManagePermissions,
+    canCompleteOthers: context.user.canManagePermissions,
     assignmentCandidates,
     notificationRecipients,
   };

@@ -127,3 +127,77 @@ describe("entries assigned actions and reassignment", () => {
     expect(event?.summary).toContain("Motif : Nadia reprend le suivi client");
   });
 });
+
+describe("classement administrateur", () => {
+  const entryId = "44444444-4444-4444-8444-444444444444";
+  const created = applyEntriesMutation(
+    createInitialEntriesPayload(),
+    {
+      action: "create",
+      entryId,
+      rawText: "Vérifier la réception",
+      priority: "NORMAL",
+      tagIds: [],
+    },
+    { ...actor, displayName: "Auteur" },
+  );
+  const assigned = applyEntriesMutation(
+    created.payload,
+    {
+      action: "qualifyAssign",
+      entryId,
+      description: "Vérifier",
+      nextAction: "Vérifier la réception",
+      assigneeName: "Nadia",
+      dueDate: "2026-12-29",
+      tagIds: ["sav"],
+    },
+    actor,
+  );
+  const close = { action: "adminComplete" as const, entryId, result: "Réception confirmée" };
+  const admin = { ...actor, canCompleteOthers: true };
+
+  it("réserve le classement d’une tâche tierce aux administrateurs autorisés à écrire", () => {
+    expect(() => applyEntriesMutation(assigned.payload, close, actor)).toThrow(
+      "ENTRY_ADMIN_COMPLETE_FORBIDDEN",
+    );
+    expect(() =>
+      applyEntriesMutation(assigned.payload, close, { ...admin, canQualify: false }),
+    ).toThrow("ENTRY_ADMIN_COMPLETE_FORBIDDEN");
+    expect(() =>
+      applyEntriesMutation(assigned.payload, { action: "complete", entryId, result: "" }, admin),
+    ).toThrow("ENTRY_NOT_ASSIGNED_TO_ACTOR");
+    expect(() =>
+      applyEntriesMutation(
+        assigned.payload,
+        {
+          action: "reassign",
+          entryId,
+          assigneeName: "Lucien",
+          reason: "Reprise",
+        },
+        admin,
+      ),
+    ).toThrow("ENTRY_NOT_ASSIGNED_TO_ACTOR");
+  });
+
+  it("conserve l’attribution et trace l’admin qui classe", () => {
+    const result = applyEntriesMutation(assigned.payload, close, admin);
+    const saved = result.payload.entries[0];
+    expect(saved).toMatchObject({
+      status: "DONE",
+      assigneeName: "Nadia",
+      createdByName: "Auteur",
+      dueDate: "2026-12-29",
+      tagIds: ["sav"],
+      result: "Réception confirmée",
+    });
+    expect(saved.history.at(-1)).toMatchObject({
+      type: "COMPLETED",
+      actorName: "Lucien",
+      summary: "Classée par un administrateur : Réception confirmée",
+    });
+    expect(() => applyEntriesMutation(result.payload, close, admin)).toThrow("ENTRY_NOT_ASSIGNED");
+    expect(assigned.payload.entries[0].status).toBe("ASSIGNED");
+  });
+});
