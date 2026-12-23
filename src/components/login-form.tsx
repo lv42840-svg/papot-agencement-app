@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function LoginForm() {
+export function LoginForm({ redirectTo = "/" }: { redirectTo?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,12 +27,12 @@ export function LoginForm() {
       return;
     }
     await response.json();
-    router.replace("/");
+    router.replace(redirectTo);
     router.refresh();
   }
 
   return (
-    <form className="loginForm" onSubmit={submit}>
+    <form className="loginForm" method="post" action="/api/auth/login" onSubmit={submit}>
       <label>
         Identifiant
         <input name="username" autoComplete="username" minLength={3} maxLength={80} required />
@@ -44,7 +46,7 @@ export function LoginForm() {
           {error}
         </p>
       )}
-      <button className="primaryButton" type="submit" disabled={busy}>
+      <button className="primaryButton" type="submit" disabled={!ready || busy}>
         {busy ? "Connexion…" : "Se connecter"}
       </button>
     </form>

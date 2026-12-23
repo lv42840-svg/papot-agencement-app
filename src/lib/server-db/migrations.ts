@@ -924,6 +924,21 @@ export async function runServerDbMigrations(
       VALUES (25, 'intercompany_hourly_rate') ON CONFLICT (version) DO NOTHING
     `);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS papot_task_push_subscriptions (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES papot_auth_users(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS papot_task_push_subscriptions_user_index
+      ON papot_task_push_subscriptions (user_id);
+      INSERT INTO papot_schema_migrations (version, name)
+      VALUES (26, 'task_push_subscriptions') ON CONFLICT (version) DO NOTHING;
+    `);
+
     if (freshWebBootstrapEnabled(env)) {
       await ensureFreshWebBootstrap(client);
     }

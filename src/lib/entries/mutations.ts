@@ -1,3 +1,4 @@
+import type { TaskAssignment } from "@/lib/task-push/domain";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -148,7 +149,11 @@ export type EntriesActor = {
   notificationRecipients?: string[];
 };
 export type EntriesCapabilities = { canQualify: boolean; canManageTags: boolean };
-export type EntriesMutationResult = { payload: EntriesPayload; focusEntryId?: string };
+export type EntriesMutationResult = {
+  payload: EntriesPayload;
+  focusEntryId?: string;
+  newAssignments?: TaskAssignment[];
+};
 
 export function entriesCapabilities(actor: EntriesActor): EntriesCapabilities {
   return {

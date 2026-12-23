@@ -135,3 +135,40 @@ La cible finale est :
 ## Architecture cible
 
 Le déploiement web utilise PostgreSQL et le stockage serveur PAPOT. Electron reste une enveloppe locale optionnelle pour les fonctions Windows utiles.
+
+### Notifications des tâches (iPhone et Android)
+
+Sur le VPS, après avoir récupéré et construit la version, générer **une seule fois**
+les clés avec la commande suivante. Ne pas copier le résultat dans Git, un ticket
+ou un message : la clé privée reste dans `deploy/agencement-web/.env`.
+
+```bash
+sudo docker compose -f deploy/agencement-web/docker-compose.yml run --rm --no-deps \
+  agencement-web node --input-type=module -e \
+  'import { generateVAPIDKeys } from "web-push"; const keys = generateVAPIDKeys(); console.log("PAPOT_WEB_PUSH_PUBLIC_KEY=" + keys.publicKey + "\nPAPOT_WEB_PUSH_PRIVATE_KEY=" + keys.privateKey);'
+```
+
+Ajouter aussi `PAPOT_WEB_PUSH_SUBJECT=mailto:adresse-technique@votre-domaine.fr` avec
+une adresse suivie par l’équipe. Garder les mêmes clés entre déploiements ;
+les changer nécessite de réactiver les notifications sur chaque appareil.
+Le conteneur doit pouvoir sortir en HTTPS vers `fcm.googleapis.com`,
+`*.push.apple.com` et, pour Firefox Android, `updates.push.services.mozilla.com`.
+Recréer le service après modification du fichier `.env`. Aucun changement n’est
+nécessaire côté utilisateur si les notifications ne sont pas configurées.
+
+- **iPhone / iPad (iOS / iPadOS 16.4 ou plus récent)** : ajouter Papot à l’écran
+  d’accueil et ouvrir l’application depuis son icône. Dans **Mes tâches**,
+  toucher **Activer les notifications** puis autoriser l’alerte.
+- **Android** : dans Chrome ou Firefox, ouvrir Papot en HTTPS, aller dans
+  **Mes tâches** et toucher **Activer les notifications**. L’ajout à l’écran
+  d’accueil est facultatif sur Android. Autoriser aussi les notifications du
+  navigateur dans les réglages Android si nécessaire.
+- Test de réception : depuis un deuxième compte autorisé, affecter une tâche au
+  compte connecté sur le téléphone. Mettre Papot en arrière-plan et vérifier
+  que l’alerte ouvre la bonne tâche. Modifier ensuite son échéance et confirmer
+  qu’aucune nouvelle alerte n’apparaît. Refaire le test sur les deux plateformes.
+- La notification sur l’écran verrouillé ne contient ni libellé de tâche ni
+  nom de client. **Désactiver les notifications** retire cet appareil ;
+  une déconnexion explicite le retire aussi. Pas d’envoi pour les tâches
+  historiques, pour une auto-affectation, ou pour une simple modification.
+  La notification ne bloque pas la sauvegarde et ne remplace pas **Mes tâches**.

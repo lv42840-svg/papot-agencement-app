@@ -17,7 +17,8 @@ import {
   Upload,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TaskPushSettings } from "@/components/task-push-settings";
 import { TaskCommercialBridge } from "@/components/task-commercial-bridge";
 import {
   isAssignedOverdue,
@@ -251,6 +252,9 @@ export function TasksDetailWorkspace() {
   const focusId = searchParams.get("focus");
   const { snapshot, loading, busy, error, notice, load, mutate, upload } = useTasksData();
   const [selectedId, setSelectedId] = useState<string | null>(focusId);
+  const [pushFocus, setPushFocus] = useState(0);
+  const lastFocus = useRef("");
+  const detailPanel = useRef<HTMLElement>(null);
 
   const now = useMemo(() => new Date(snapshot?.serverNow ?? Date.now()), [snapshot?.serverNow]);
   const tasks = useMemo(() => personalTasks(snapshot), [snapshot]);
@@ -262,14 +266,33 @@ export function TasksDetailWorkspace() {
   const urgentCount = tasks.filter((task) => task.priority === "URGENT").length;
 
   useEffect(() => {
-    if (focusId && tasks.some((task) => task.id === focusId)) {
-      setSelectedId(focusId);
-      return;
+    if (!("serviceWorker" in navigator)) return;
+    function onPushFocus(event: MessageEvent) {
+      if (event.data?.type !== "papot-task-push-focus" || event.data.taskId !== focusId) return;
+      setPushFocus((value) => value + 1);
+      void load();
+    }
+    navigator.serviceWorker.addEventListener("message", onPushFocus);
+    return () => navigator.serviceWorker.removeEventListener("message", onPushFocus);
+  }, [focusId, load]);
+
+  useEffect(() => {
+    if (!snapshot || loading) return;
+    const focusKey = focusId ? `${focusId}:${pushFocus}` : "";
+    if (focusKey !== lastFocus.current) {
+      lastFocus.current = focusKey;
+      if (focusId && tasks.some((task) => task.id === focusId)) {
+        setSelectedId(focusId);
+        if (matchMedia("(max-width: 760px)").matches) {
+          requestAnimationFrame(() => detailPanel.current?.scrollIntoView());
+        }
+        return;
+      }
     }
     if (!selectedId || !tasks.some((task) => task.id === selectedId)) {
       setSelectedId(tasks[0]?.id ?? null);
     }
-  }, [focusId, selectedId, tasks]);
+  }, [focusId, loading, pushFocus, selectedId, snapshot, tasks]);
 
   return (
     <div className="taskDetailWorkspace">
@@ -289,6 +312,8 @@ export function TasksDetailWorkspace() {
           <RefreshCw size={15} /> Actualiser
         </button>
       </section>
+
+      <TaskPushSettings />
 
       {error ? <div className="taskMessage taskMessageError">{error}</div> : null}
       {notice ? <div className="taskMessage taskMessageSuccess">{notice}</div> : null}
@@ -355,7 +380,7 @@ export function TasksDetailWorkspace() {
             ))}
           </aside>
 
-          <main className="taskDetailPanel">
+          <main className="taskDetailPanel" ref={detailPanel}>
             {selectedTask && snapshot ? (
               <TaskDetail
                 key={selectedTask.id}
